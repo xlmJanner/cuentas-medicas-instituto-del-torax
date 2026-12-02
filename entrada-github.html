@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es-CO"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0049a9"><title>Cuentas Médicas - Instituto del Tórax</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f7fc;color:#14355a;font:1rem/1.55 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:15px clamp(20px,6vw,100px);background:white;border-bottom:1px solid #d7e3ef}
+header strong,header small{display:block;line-height:1.35}header small{color:#526981}header svg{width:38px;height:38px}
+main{display:grid;place-items:center;min-height:calc(100dvh - 77px);padding:30px 17px 12vh}
+article{width:min(100%,490px);overflow:hidden;background:white;border:1px solid #d5e1ee;border-radius:18px;box-shadow:0 14px 45px #133f7020}
+.band{padding:26px;color:white;background:linear-gradient(110deg,#003477,#0764c2);font-weight:600}
+.body{padding:26px}h1{font-size:1.8rem;line-height:1.2;margin:0;letter-spacing:-.035em}p{color:#465f78}
+a{display:inline-block;padding:11px 16px;color:white;background:#0054b1;border-radius:9px;font-weight:650;text-decoration:none}a:focus-visible{outline:3px solid #007dbb;outline-offset:3px}
+</style></head><body><header><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0050b5"/><path fill="white" d="M18 10h8q3 0 3 3v5h5q3 0 3 3v6h-9v6q0 3-3 3h-7v-9h-5q-3 0-3-3v-6h8z"/><path fill="#94d9ff" d="M33 8h6v6h-6z"/></svg><div><strong>Cuentas Médicas</strong><small>Instituto del Tórax</small></div></header>
+<main><article><div class="band">Contrato EPS SURA</div><div class="body"><h1>Acceso al portal</h1><p id="estado">En este dispositivo puedes continuar si ya abriste el enlace de acceso de tu equipo. Para entrar por primera vez, usa el vínculo completo que te compartió el administrador.</p>
+<a id="entrar" href="https://conciliamed-janner.xlmjanner.chatgpt.site/" rel="noreferrer">Continuar al portal</a><noscript><p>Activa JavaScript para validar el vínculo.</p></noscript></div></article></main>
+<script>
+const params=new URLSearchParams(location.hash.slice(1));const token=params.get("acceso");
+if(token && /^[A-Za-z0-9_-]{43}$/.test(token)){
+  const url=new URL("/entrada","https://conciliamed-janner.xlmjanner.chatgpt.site");url.hash=new URLSearchParams({acceso:token});
+  document.getElementById("entrar").href=url.href;document.getElementById("estado").textContent="Abriendo el inicio de sesión del Instituto del Tórax…";
+  location.replace(url.href);
+}
+</script></body></html>

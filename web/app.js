@@ -1,20 +1,29 @@
 "use strict";
 const E=MedEngine,F=MedFiles,$=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),ic=n=>'<svg class="ico" aria-hidden="true"><use href="#i-'+n+'"/></svg>';
-let bases=E.demoBases(),cfg=E.suggest(bases),groups=E.reconcile(bases,cfg),filter="all",query="",page=0,target=0,visible=[],pending=null,draft=null,lookup=null,baseSide=0,basePage=0;
+let bases=E.demoBases(),cfg=Portal.canCross?E.suggest(bases):{keys:[],fields:[]},groups=Portal.canCross?E.reconcile(bases,cfg):null,filter="all",query="",page=0,target=0,visible=[],pending=null,draft=null,lookup=null,baseSide=0,basePage=0;
 let rawMode="all",rawColumn=0,rawRows=[];
-const invitation=new URLSearchParams(location.hash.slice(1)).get("acceso");
-const navHash=route=>invitation ? "#acceso="+encodeURIComponent(invitation)+(route==="cruce"?"":"&vista="+route) : "#"+route;
+const navHash=route=>"#"+route;
 function view() {
-  const route=invitation ? new URLSearchParams(location.hash.slice(1)).get("vista") : location.hash.slice(1);
-  return ["consulta","bases"].includes(route)?route:"cruce";
+  const requested=location.hash.slice(1);
+  if(requested==="usuarios" && Portal.canManage)return "usuarios";
+  if(requested==="consulta")return "consulta";
+  if(requested==="bases" && Portal.canCross)return "bases";
+  return Portal.start;
 }
-if (invitation) {
-  document.querySelectorAll("[data-nav]").forEach(link=>link.href=navHash(link.dataset.nav));
-  $(".brand").href=navHash("cruce");
-  $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
+document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
+document.querySelector('[data-nav="cruce"]').hidden=!Portal.canCross;
+document.querySelector('[data-nav="bases"]').hidden=!Portal.canCross;
+$(".brand").href=navHash(Portal.start);
+$(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
+const titles={cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas",usuarios:"Usuarios y permisos"};
+const exportAction=action=>/^(?:export|xlsx|csv|rawExport|lookExport[01]|groupExport[01])$/.test(action);
+function actionAllowed(action) {
+  if(exportAction(action))return Portal.canExport;
+  if(/^(?:preview|config$|run$|apply$|filter-|detail|add-|remove-|res(?:Prev|Next)|base(?:Prev|Next))/.test(action))return Portal.canCross;
+  if(action.startsWith("user-"))return Portal.canManage;
+  return true;
 }
-const titles={cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas"};
-const btn=(action,label,icon,cls="btn",disabled=false)=>'<button class="'+cls+'" data-do="'+action+'" '+(disabled?"disabled":"")+'>'+ic(icon)+esc(label)+'</button>';
+const btn=(action,label,icon,cls="btn",disabled=false)=>actionAllowed(action)?'<button class="'+cls+'" data-do="'+action+'" '+(disabled?"disabled":"")+'>'+ic(icon)+esc(label)+'</button>':"";
 const options=(values,sel)=>values.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(v)===String(sel)?"selected":"")+'>'+esc(t)+'</option>').join("");
 const cols=(b,sel)=>options((b?.headers||[]).map((h,i)=>[i,h]),sel);
 const table=(headers,rows)=>'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
@@ -25,9 +34,10 @@ function art(){return '<div class="hero-art" aria-hidden="true"><div class="art-
 function cards(){return '<div class="base-cards">'+bases.map((b,i)=>'<article class="base-card side-'+(i?"b":"a")+'" data-drop="'+i+'"><div class="base-main"><span class="file-mark">'+ic("sheet")+'</span><div class="base-text"><div class="base-kicker">Base '+(i+1)+'</div><div class="base-name">'+esc(b?.name||"Seleccionar archivo")+'</div><div class="base-meta">'+(b?b.rows.length.toLocaleString("es-CO")+' registros · '+b.headers.length+' columnas':"Excel, CSV o texto delimitado")+'</div></div></div><div class="base-foot">'+btn("upload"+i,b?"Cambiar archivo":"Cargar archivo","upload","base-act")+btn("preview"+i,"Vista previa","eye","base-act secondary",!b)+'</div></article>').join("")+'</div>';}
 function render(){
  const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
- const desc={cruce:"Compara tus bases y encuentra coincidencias, ausencias y diferencias entre los registros.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Carga tus archivos y revisa los registros originales de cada base."};
- $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
- if(v==="consulta"){lookupForm();return;}
+ const desc={cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
+ $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
+ if(v==="usuarios"){Users.render();return;}
+ if(v==="consulta"){lookupForm();if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
  if(v==="bases"){baseTable();return;}
  $("#work").insertAdjacentHTML("beforeend",'<div class="run-row"><span class="key-hint">'+ic("key")+'<span>'+(cfg.keys.length?'Clave de cruce · '+esc(cfg.keys.map(p=>bases[0].headers[p.a]).join(" + ")):"Selecciona tus bases y sus columnas de identificación.")+'</span></span>'+btn("run","Ejecutar cruce","play","btn primary",!bases.every(Boolean))+'</div><section class="section"><div class="section-heading"><h2>Resultados del cruce</h2>'+btn("export","Exportar","download","btn",!groups)+'</div><div id="result"></div></section>');
@@ -63,6 +73,7 @@ function baseTable() {
     '<div class="actions">' + selectors + '</div></div><div class="panel" id="baseview">' + body + '</div></section>');
 }
 function downloadAction(action,label,icon,cls="btn",disabled=false) {
+  if (!Portal.canExport) return "";
   if (disabled) return btn(action,label,icon,cls,true);
   return '<a href="#descarga" download data-do="'+action+'" class="'+cls+'">'+ic(icon)+esc(label)+'</a>';
 }
@@ -72,25 +83,31 @@ function prepareDownload(link, blob, filename) {
   link.download=filename;
   setTimeout(()=>URL.revokeObjectURL(url),120000);
 }
-function exportOriginal(link,b,records,name) {
+function exportOriginal(b,records,name) {
   function* output() {
     yield ["Fila de origen",...b.headers];
     for (const record of records) yield [String(record.n),...b.headers.map((_,i)=>record.v[i]??"")];
   }
-  prepareDownload(link,F.xlsxReport(output()),name+".xlsx");
+  modal("Descargar filas",'<p>El archivo de Excel contiene '+records.length+' registros de la base seleccionada.</p>','<a id="authorized-download" class="btn primary" download>'+ic("download")+'Descargar Excel</a>');
+  prepareDownload($("#authorized-download"),F.xlsxReport(output()),name+".xlsx");
 }
-function lookupForm(){const b0=bases[0],b1=bases[1];$("#work").innerHTML='<section class="section panel form-card"><div class="section-heading"><h2>Buscar paciente</h2></div><form id="lookform"><div class="form-grid">'+bases.map((b,i)=>'<label class="field">Campo en base '+(i+1)+'<select id="col'+i+'" '+(!b?"disabled":"")+'>'+cols(b,lookup?.cols[i]??Math.max(0,b?.headers.findIndex(h=>E.family(h)==="#0")||0))+'</select></label>').join("")+'</div><div class="lookup-line"><label class="field">Documento o valor<input class="input" id="lookq" required value="'+esc(lookup?.q||"")+'" placeholder="'+(sample()?"Por ejemplo, DEMO-0002":"Ingresa el valor que buscas")+'"></label><button class="btn primary" '+(!b0&&!b1?"disabled":"")+'>'+ic("search")+'Buscar</button></div><label class="checkrow"><input type="checkbox" id="partial" '+(lookup?.partial?"checked":"")+'>Buscar también coincidencias parciales</label></form></section><div id="found"></div>';if(lookup)found();}
+function lookupForm(){const b0=bases[0],b1=bases[1];$("#work").innerHTML='<section class="section panel form-card"><div class="section-heading"><h2>Buscar paciente</h2></div><form id="lookform"><div class="form-grid">'+bases.map((b,i)=>'<label class="field">Campo en base '+(i+1)+'<select id="col'+i+'" '+(!b?"disabled":"")+'>'+cols(b,lookup?.cols[i]??Math.max(0,b?.headers.findIndex(h=>E.family(h)==="#0")||0))+'</select></label>').join("")+'</div><div class="lookup-line"><label class="field">Documento o valor<input class="input" id="lookq" required value="'+esc(lookup?.q||"")+'" placeholder="'+(sample()?"Por ejemplo, DEMO-0002":"Ingresa el valor que buscas")+'"></label><button class="btn primary" '+(!b0&&!b1?"disabled":"")+'>'+ic("search")+'Buscar</button></div><label class="checkrow" '+(Portal.canCross?"":"hidden")+'><input type="checkbox" id="partial" '+(lookup?.partial?"checked":"")+'>Buscar también coincidencias parciales</label></form></section><div id="found"></div>';if(lookup)found();}
 function found(){$("#found").innerHTML=bases.map((b,s)=>{if(!b)return '<div class="note">Base '+(s+1)+' sin cargar.</div>';const r=lookup.rows[s],n=lookup.pages[s];return '<section class="panel lookup-block"><div class="lookup-header"><div><h3>Base '+(s+1)+' · '+esc(b.name)+'</h3><p>'+r.length+(r.length===1?' registro encontrado':' registros encontrados')+'</p></div>'+downloadAction('lookExport'+s,'Exportar filas','download','btn',!r.length)+'</div>'+(r.length?raw(b,r.slice(n*20,n*20+20))+pager(n,r.length,"look"+s):'<p class="empty">El valor buscado no aparece en esta base.</p>')+'</section>';}).join("");}
 function config(){const pair=(p,k,i)=>'<div class="pair '+(k==="fields"?"has-mode":"")+'">'+["a","b"].map((s,n)=>'<label class="field">Base '+(n+1)+'<select data-p="'+k+' '+i+' '+s+'">'+cols(bases[n],p[s])+'</select></label>').join("")+(k==="fields"?'<label class="field">Comparación<select data-p="fields '+i+' mode">'+options(Object.entries(E.modeLabels),p.mode)+'</select></label>':'')+btn("remove-"+k+"-"+i,"","trash","icon-btn").replace("<button",'<button aria-label="Quitar par"')+'</div>';modal("Configurar cruce",'<p class="body-copy">Relaciona las columnas de los dos archivos. Puedes combinar documento y factura para distinguir varias cuentas de un paciente.</p>'+[["keys","Clave de cruce"],["fields","Campos que se comparan"]].map(([k,l])=>'<section class="subsection"><h3>'+l+'</h3>'+draft[k].map((p,i)=>pair(p,k,i)).join("")+btn("add-"+k,"Añadir par","plus","quiet-btn")+'</section>').join("")+'<div id="cfgerror" role="alert"></div>',btn("close","Cancelar","close")+btn("apply","Aplicar y cruzar","merge","btn primary"));}
 let importSeq=0;
 async function pick(file,s){const seq=++importSeq;try{const book=await F.openFile(file);if(seq!==importSeq)return;pending={s,name:file.name,book,index:0,sep:"",header:1};await importPreview();}catch(e){notify(e.message);}}
 async function importPreview(){const p=pending,rev=p.rev=(p.rev||0)+1;try{const m=await p.book.sheet(p.index,p.sep);if(p!==pending||rev!==p.rev)return;p.matrix=m;importDialog();}catch(e){if(p===pending&&rev===p.rev){p.matrix=[];importDialog(e.message);}}}
-function importDialog(error=""){const p=pending;if(!p)return;modal("Importar en base "+(p.s+1),'<p class="body-copy">'+esc(p.name)+'</p><div class="form-grid">'+(p.book.type==="xlsx"?'<label class="field">Hoja<select id="sheet">'+options(p.book.sheets.map((s,i)=>[i,s]),p.index)+'</select></label>':'<label class="field">Separador<select id="sep">'+options([["","Automático"],[";","Punto y coma"],[",","Coma"],["\t","Tabulación"],["|","Barra vertical"]],p.sep)+'</select></label>')+'<label class="field">Fila de encabezados<input type="number" id="headerrow" min="1" class="input" value="'+p.header+'"></label></div>'+(error?'<p class="note error">'+esc(error)+'</p>':'')+(p.matrix.length?table(["Fila","Vista previa"],Array.from({length:Math.min(5,Math.max(0,p.matrix.length-p.header+1))},(_,j)=>[p.header+j,(p.matrix[p.header-1+j]||[]).slice(0,8).join("  ·  ")])):'')+(p.matrix.formulas?'<div class="note warn">Hay fórmulas sin valor guardado. Recalcula y guarda el libro en Excel para incluir sus resultados.</div>':'')+(sample()?'<div class="note">'+ic("info")+'Al importar tu primer archivo se retiran ambas bases de ejemplo.</div>':''),btn("close","Cancelar","close")+btn("import","Usar esta base","check","btn primary",!p.matrix.length));}
-function reset(){groups=null;query="";filter="all";page=0;resetRaw(baseSide);lookup=null;cfg=E.suggest(bases);}
+function importDialog(error=""){const p=pending;if(!p)return;modal("Importar en base "+(p.s+1),'<p class="body-copy">'+esc(p.name)+'</p><div class="form-grid">'+(p.book.type==="xlsx"?'<label class="field">Hoja<select id="sheet">'+options(p.book.sheets.map((s,i)=>[i,s]),p.index)+'</select></label>':'<label class="field">Separador<select id="sep">'+options([["","Automático"],[";","Punto y coma"],[",","Coma"],["\t","Tabulación"],["|","Barra vertical"]],p.sep)+'</select></label>')+'<label class="field">Fila de encabezados<input type="number" id="headerrow" min="1" class="input" value="'+p.header+'"></label></div>'+(error?'<p class="note error">'+esc(error)+'</p>':'')+(Portal.canCross&&p.matrix.length?table(["Fila","Vista previa"],Array.from({length:Math.min(5,Math.max(0,p.matrix.length-p.header+1))},(_,j)=>[p.header+j,(p.matrix[p.header-1+j]||[]).slice(0,8).join("  ·  ")])):'')+(p.matrix.formulas?'<div class="note warn">Hay fórmulas sin valor guardado. Recalcula y guarda el libro en Excel para incluir sus resultados.</div>':'')+(sample()?'<div class="note">'+ic("info")+'Al importar tu primer archivo se retiran ambas bases de ejemplo.</div>':''),btn("close","Cancelar","close")+btn("import","Usar esta base","check","btn primary",!p.matrix.length));}
+function reset(){groups=null;query="";filter="all";page=0;resetRaw(baseSide);lookup=null;cfg=Portal.canCross?E.suggest(bases):{keys:[],fields:[]};}
 function run(){try{groups=E.reconcile(bases,cfg);query="";filter="all";page=0;render();notify("Cruce completado · "+groups.length+" resultados.");}catch(e){notify(e.message);}}
 document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do]");if(!b)return;const a=b.dataset.do;
+ if(!actionAllowed(a)){ev.preventDefault();return;}
+ if(a==="user-new"||a.startsWith("user-edit-")){Users.edit(a==="user-new"?"":a.slice(10));return;}
+ if(["run","config","apply"].includes(a) && !await Portal.authorize("cruce"))return;
+ if(a==="export" && !await Portal.authorize("exportacion"))return;
  if(a==="close"){$("#modal").close();return;}
- if(a==="guide"){modal("Guía de uso",'<div class="guide-list"><section><h3>1. Cargar bases</h3><p>Elige un archivo XLSX, CSV, TSV o TXT en cada tarjeta. En Excel puedes elegir hoja y fila de encabezados. Se admiten hasta 30 MB, 100.000 registros, 512 columnas y cuatro millones de celdas por base.</p></section><section><h3>2. Configurar y cruzar</h3><p>Elige los campos que identifican cada registro. Las claves conservan ceros iniciales y distinguen mayúsculas. El texto flexible ignora tildes, mayúsculas y espacios repetidos. Para importes colombianos usa coma decimal. Las claves repetidas se muestran para revisión.</p></section><section><h3>3. Consultar y exportar</h3><p>Consulta un documento incluso con una sola base. En el cruce, filtra los resultados y exporta el detalle a Excel o CSV. En ambas bases incluye también las claves con diferencias.</p></section><section><h3>Archivos en tu dispositivo</h3><p>Los datos se procesan en esta pestaña. Al recargarla se termina la sesión y vuelven los ejemplos ficticios. Descarga el informe antes de cerrar.</p></section></div>');return;}
+ if(a==="guide" && !Portal.canCross){modal("Guía de consulta",'<p>Carga una o dos bases locales y selecciona la columna de identificación de cada una. Escribe el documento completo para ver las coincidencias en cada archivo.</p>');return;}
+ if(a==="guide"){modal("Guía de uso",'<div class="guide-list"><section><h3>1. Cargar bases</h3><p>Carga la facturación de la IPS y el reporte de EPS SURA en formato XLSX, CSV, TSV o TXT. En Excel puedes elegir hoja y fila de encabezados. Se admiten hasta 30 MB, 100.000 registros, 512 columnas y cuatro millones de celdas por base.</p></section><section><h3>2. Configurar y cruzar</h3><p>Elige los campos que identifican cada registro. Las claves conservan ceros iniciales y distinguen mayúsculas. El texto flexible ignora tildes, mayúsculas y espacios repetidos. Para importes colombianos usa coma decimal. Las claves repetidas se muestran para revisión.</p></section><section><h3>3. Consultar y exportar</h3><p>Consulta un documento incluso con una sola base. En el cruce, filtra los resultados y exporta el detalle a Excel o CSV. En ambas bases incluye también las claves con diferencias.</p></section><section><h3>Archivos en tu dispositivo</h3><p>Los datos se procesan en esta pestaña. Al recargarla se limpian los archivos y vuelven los ejemplos ficticios. Usa Salir para cerrar tu sesión. La exportación está disponible en los niveles 1 a 3.</p></section></div>');return;}
  if(a.startsWith("upload")){target=+a.slice(-1);$("#upload-file").value="";$("#upload-file").click();return;}
  if(a.startsWith("preview")){baseSide=+a.slice(-1);resetRaw(baseSide);if(view()!=="bases")location.hash=navHash("bases");else render();return;}
  if(a==="config"||(a==="run"&&!cfg.keys.length)){draft=structuredClone(cfg);config();return;}
@@ -104,12 +121,14 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
  if(a==="clear"){modal("¿Vaciar la sesión?","Se retirarán las dos bases y el resultado actual de esta pestaña.",btn("close","Cancelar","close")+btn("confirmClear","Vaciar sesión","trash","btn danger"));return;}
  if(a==="confirmClear"){bases=[null,null];reset();$("#modal").close();render();return;}
  if(a==="rawExport" || a.startsWith("lookExport") || a.startsWith("groupExport")){
+   ev.preventDefault();
+   if(!await Portal.authorize("exportacion"))return;
    try {
-     if(a==="rawExport")exportOriginal(b,bases[baseSide],rawRows,"Registros_base_"+(baseSide+1));
+     if(a==="rawExport")exportOriginal(bases[baseSide],rawRows,"Registros_base_"+(baseSide+1));
      else {
        const side=Number(a.slice(-1)),base=bases[side];
        const data=a.startsWith("look")?lookup.rows[side]:visible.flatMap(g=>g.rows[side].map(i=>base.rows[i]));
-       exportOriginal(b,base,data,"Registros_filtrados_base_"+(side+1));
+       exportOriginal(base,data,"Registros_filtrados_base_"+(side+1));
      }
    } catch(e){ev.preventDefault();notify(e.message);}
    return;
@@ -120,7 +139,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
 });
 document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;page=0;results();}});
 document.addEventListener("change",e=>{const t=e.target;if(t.id==="rawColumn"||t.id==="rawMode"){if(t.id==="rawColumn")rawColumn=+t.value;else rawMode=t.value;basePage=0;render();return;}if(t.id==="upload-file"&&t.files[0])pick(t.files[0],target);if(t.id==="filter"){filter=t.value;page=0;render();}if(t.dataset.p){const [k,i,s]=t.dataset.p.split(" ");draft[k][i][s]=s==="mode"?t.value:+t.value;}if(t.id==="sheet"||t.id==="sep"){if(t.id==="sheet")pending.index=+t.value;else pending.sep=t.value;pending.header=1;importPreview();}if(t.id==="headerrow"){pending.header=Math.max(1,Math.floor(+t.value)||1);importDialog();}});
-document.addEventListener("submit",e=>{if(e.target.id!=="lookform")return;e.preventDefault();const q=$("#lookq").value.trim(),partial=$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();});
+document.addEventListener("submit",async e=>{if(e.target.id!=="lookform")return;e.preventDefault();if(!await Portal.authorize("consulta")||view()!=="consulta")return;const q=$("#lookq").value.trim(),partial=Portal.canCross&&$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();});
 document.addEventListener("dragover",e=>{if(e.target.closest("[data-drop]"))e.preventDefault();});document.addEventListener("drop",e=>{const card=e.target.closest("[data-drop]");if(card){e.preventDefault();if(e.dataTransfer.files[0])pick(e.dataTransfer.files[0],+card.dataset.drop);}});
 function menu(open){$("#sidebar").classList.toggle("open",open);$("#scrim").hidden=!open;$("#menu").setAttribute("aria-expanded",String(open));}
-$("#menu").onclick=()=>menu($("#scrim").hidden);$("#scrim").onclick=()=>menu(false);$("#sidebar").onclick=e=>{if(e.target.closest("a,button"))menu(false);};$("#modal").addEventListener("close",()=>{pending=null;importSeq++;});window.addEventListener("hashchange",()=>{if(invitation && new URLSearchParams(location.hash.slice(1)).get("acceso")!==invitation){location.reload();return;}menu(false);render();window.scrollTo(0,0);});render();
+$("#menu").onclick=()=>menu($("#scrim").hidden);$("#scrim").onclick=()=>menu(false);$("#sidebar").onclick=e=>{if(e.target.closest("a,button"))menu(false);};$("#modal").addEventListener("close",()=>{pending=null;importSeq++;});window.addEventListener("hashchange",()=>{menu(false);render();window.scrollTo(0,0);});render();
