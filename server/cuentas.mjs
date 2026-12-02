@@ -1,0 +1,128 @@
+const originGH="https://xlmjanner.github.io";
+const home="https://xlmjanner.github.io/cuentas-medicas-instituto-del-torax/";
+const now=()=>Math.floor(Date.now()/1000);
+const encoder=new TextEncoder();
+const hex=bytes=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("");
+const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const sha=async s=>hex(await crypto.subtle.digest("SHA-256",encoder.encode(s)));
+const one=(db,sql,...args)=>db.prepare(sql).bind(...args).first();
+const run=(db,sql,...args)=>db.prepare(sql).bind(...args).run();
+function fail(status,message){throw Object.assign(new Error(message),{status});}
+function passwordPolicy(s){if(typeof s!=="string"||s.length<12||s.length>128)fail(400,"Usa una contraseña de 12 a 128 caracteres.");}
+async function credential(pass,pepper,salt=random()){
+  const key=await crypto.subtle.importKey("raw",encoder.encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const protectedPass=await crypto.subtle.sign("HMAC",key,encoder.encode(pass));
+  const kdf=await crypto.subtle.importKey("raw",protectedPass,"PBKDF2",false,["deriveBits"]);
+  return salt+"."+hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:encoder.encode(salt),iterations:100000,hash:"SHA-256"},kdf,256));
+}
+function equal(left,right){
+  if(typeof left!=="string"||left.length!==right.length)return false;
+  let diff=0;for(let i=0;i<right.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);return diff===0;
+}
+async function rate(db,req,identifier){
+  const until=(Math.floor(now()/900)+1)*900;
+  const ip=req.headers.get("CF-Connecting-IP")||"sin-ip";
+  for(const [key,max] of [["cuenta:"+identifier,20],["ip:"+ip,160]]){
+    const bucket=await sha(key+"/"+until);
+    const row=await one(db,"INSERT INTO portal_limits(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits",bucket,until);
+    if(row.hits>max)fail(429,"Demasiados intentos. Vuelve a intentarlo en 15 minutos.");
+  }
+  await run(db,"DELETE FROM portal_limits WHERE expires<?",now());
+}
+async function setup(env){
+  if(!env.PORTAL_OWNER_EMAIL||!env.PORTAL_ACTIVACION_HASH||!env.PORTAL_PEPPER)fail(503,"Configuración de acceso pendiente.");
+  await run(env.DB,"INSERT INTO portal_users(id,username,email,name,level,alias,activation) VALUES ('admin','admin',?,'Administrador del Instituto',1,'admin',?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, alias=COALESCE(portal_users.alias,'admin'),activation=excluded.activation,subject=NULL WHERE portal_users.credential IS NULL",env.PORTAL_OWNER_EMAIL,env.PORTAL_ACTIVACION_HASH);
+}
+function publicUser(u){return {id:u.id,username:u.alias||u.username,email:u.email,name:u.name,level:u.level,active:!!u.active,owner:u.id==="admin",version:u.version,linked:!!u.credential};}
+function validProfile(d){
+  if(typeof d.name!=="string"||!d.name.trim()||d.name.length>80)fail(400,"Revisa el nombre.");
+  const alias=String(d.username||"").trim().toLowerCase(),email=String(d.email||"").trim().toLowerCase();
+  if(!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(alias)||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,"Revisa el usuario y el correo.");
+  return [alias,email,d.name.trim()];
+}
+async function body(req){
+  if(!req.headers.get("Content-Type")?.startsWith("application/json"))fail(415,"Se requiere JSON.");
+  if(Number(req.headers.get("Content-Length"))>4096)fail(413,"Formulario demasiado largo.");
+  const reader=req.body?.getReader();if(!reader)fail(400,"Formulario vacío.");
+  const decoder=new TextDecoder();let text="",n=0;
+  while(true){const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.byteLength;if(n>4096){await reader.cancel();fail(413,"Formulario demasiado largo.");}text+=decoder.decode(chunk.value,{stream:true});}
+  try{const d=JSON.parse(text+decoder.decode());if(d&&!Array.isArray(d)&&typeof d==="object")return d;}catch{}
+  fail(400,"Formulario no válido.");
+}
+async function api(req,env){
+  const db=env.DB,path=new URL(req.url).pathname,m=req.method;
+  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true};}
+  if(path==="/api/activar"&&m==="POST"){
+    await setup(env);const d=await body(req);passwordPolicy(d.password);
+    if(typeof d.code!=="string"||d.code.length>128)fail(400,"Enlace incompleto.");
+    const hash=await sha(d.code);await rate(db,req,hash);
+    const u=await one(db,"SELECT id FROM portal_users WHERE activation=? AND active=1 AND (activation_until IS NULL OR activation_until>?)",hash,now());
+    if(!u)fail(403,"El enlace de activación ya se utilizó o venció.");
+    const encoded=await credential(d.password,env.PORTAL_PEPPER);
+    const r=await run(db,"UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,subject=NULL,version=version+1 WHERE id=? AND activation=? AND active=1",encoded,u.id,hash);
+    if(r.meta.changes!==1)fail(409,"El enlace ya se utilizó.");return {ok:true};
+  }
+  if(path==="/api/login"&&m==="POST"){
+    const d=await body(req),login=String(d.username||"").toLowerCase().trim();
+    if(typeof d.password!=="string"||d.password.length>128||login.length>254)fail(400,"Revisa los datos de ingreso.");
+    await rate(db,req,login);
+    const u=await one(db,"SELECT * FROM portal_users WHERE alias=? OR email=?",login,login);
+    const encoded=await credential(d.password,env.PORTAL_PEPPER,u?.credential?.split(".")[0]||"0".repeat(64));
+    if(!u?.active||!equal(u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
+    const token=random();await run(db,"DELETE FROM portal_sessions WHERE expires<=?",now());
+    await run(db,"INSERT INTO portal_sessions VALUES (?,?,?,?)",await sha(token),u.id,now()+8*3600,await sha(encoded));
+    return {token,user:publicUser(u)};
+  }
+  const bearer=req.headers.get("Authorization")||"";
+  if(!/^Bearer [0-9a-f]{64}$/.test(bearer))fail(401,"Inicia sesión.");
+  const sid=await sha(bearer.slice(7));
+  const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
+  if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
+  if(path==="/api/sesion"&&m==="GET")return publicUser(me);
+  if(path==="/api/salir"&&m==="POST"){await run(db,"DELETE FROM portal_sessions WHERE digest=?",sid);return {ok:true};}
+  if(path.startsWith("/api/permiso/")&&m==="GET"){
+    const permissions={consulta:5,cruce:4,exportacion:3,usuarios:2},k=path.split("/").pop();
+    if(!Object.hasOwn(permissions,k)||me.level>permissions[k])fail(403,"Tu nivel no permite esta operación.");return {level:me.level};
+  }
+  if(path==="/api/perfil"&&m==="PATCH"){
+    const d=await body(req);const [alias,email,name]=validProfile(d);
+    if(typeof d.current!=="string"||d.current.length>128)fail(400,"Indica tu contraseña actual.");
+    await rate(db,req,me.id);
+    if(!equal(me.credential,await credential(d.current,env.PORTAL_PEPPER,me.credential.split(".")[0])))fail(403,"Comprueba tu contraseña actual.");
+    let next=me.credential;if(d.password){passwordPolicy(d.password);next=await credential(d.password,env.PORTAL_PEPPER);}
+    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,version=version+1 WHERE id=? AND version=? AND active=1",alias,email,name,next,me.id,me.version);
+    if(!r.meta.changes)fail(409,"La cuenta cambió. Vuelve a intentarlo.");return {ok:true};
+  }
+  if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
+  if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
+  if(path==="/api/usuarios"&&m==="GET"){
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 ORDER BY level,name").bind(me.level).all();return {users:results.map(publicUser)};
+  }
+  const d=await body(req),level=d.level;
+  if(!Number.isInteger(level)||level<1||level>5||(me.level===2&&level<3))fail(403,"Nivel no permitido.");
+  const guard="EXISTS (SELECT 1 FROM portal_users actor WHERE actor.id=? AND actor.active=1 AND actor.level=?)";
+  if(path==="/api/usuarios"&&m==="POST"){
+    const [alias,email,name]=validProfile(d),id=crypto.randomUUID(),code=random();
+    const r=await run(db,"INSERT INTO portal_users(id,username,alias,email,name,level,activation,activation_until) SELECT ?,?,?,?,?,?,?,? WHERE "+guard,id,id,alias,email,name,level,await sha(code),now()+86400,me.id,me.level);
+    if(!r.meta.changes)fail(403,"El permiso cambió.");return {code};
+  }
+  if(m==="PATCH"&&path!=="/api/usuarios"){
+    const id=path.split("/").pop();if(id==="admin"||me.id===id)fail(403,"Usa Mi cuenta para editar tu propio perfil.");
+    if(typeof d.active!=="boolean"||!Number.isInteger(d.version)||typeof d.name!=="string"||!d.name.trim()||d.name.length>80)fail(400,"Datos no válidos.");
+    const code=d.reset?random():null;
+    const r=await run(db,"UPDATE portal_users SET name=?,level=?,active=?,version=version+1, credential=CASE WHEN ?=1 THEN NULL ELSE credential END, activation=CASE WHEN ?=1 THEN ? ELSE activation END, activation_until=CASE WHEN ?=1 THEN ? ELSE activation_until END WHERE id=? AND version=? AND (level>=3 OR ?=1) AND "+guard,d.name.trim(),level,Number(d.active),Number(!!code),Number(!!code),code?await sha(code):null,Number(!!code),now()+86400,id,d.version,me.level,me.id,me.level);
+    if(!r.meta.changes)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
+    if(!d.active||code)await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);
+    return code?{code}:{ok:true};
+  }
+  fail(405,"Método no disponible.");
+}
+export default {async fetch(req,env){
+  const origin=req.headers.get("Origin"),headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Type":"application/json; charset=utf-8","Vary":"Origin"};
+  if(origin && origin!==originGH && origin!==new URL(req.url).origin)return new Response(null,{status:403,headers});
+  if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Headers"]="Authorization, Content-Type";headers["Access-Control-Allow-Methods"]="GET,POST,PATCH,OPTIONS";}
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+  if(!new URL(req.url).pathname.startsWith("/api/"))return Response.redirect(home,302);
+  try{return new Response(JSON.stringify(await api(req,env)),{headers});}
+  catch(e){const duplicate=/unique constraint/i.test(String(e.message)+" "+String(e.cause));return new Response(JSON.stringify({error:duplicate?"Ese usuario o correo ya está registrado.":e.status?e.message:"El servicio de cuentas no está disponible."}),{status:duplicate?409:e.status||503,headers});}
+}};

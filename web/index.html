@@ -9,13 +9,6 @@
   <title>Cuentas Médicas - Instituto del Tórax</title>
   <link rel="icon" href="./marca.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <script defer src="./engine.js"></script>
-  <script defer src="./files.js"></script>
-  <script defer src="./sesion.js"></script>
-  {{CROSS}}
-  {{EXPORT}}
-  {{MANAGE}}
-  <script defer src="./app.js"></script>
 </head>
 <body data-level="{{LEVEL}}" data-user="{{USER}}">
   <a class="skip" href="#main">Saltar al contenido</a>
@@ -78,7 +71,7 @@
   <header class="topbar">
     <button id="menu" class="icon-btn mobile-only" aria-label="Abrir navegación" aria-expanded="false" aria-controls="sidebar"><svg class="ico"><use href="#i-menu"/></svg></button>
     <div class="breadcrumb"><svg class="ico"><use href="#i-grid"/></svg><span>EPS SURA</span><span class="slash">/</span><strong id="crumb">Cruce de bases</strong></div>
-    <span class="local-state account-chip" title="{{NAME}}"><span class="state-dot"></span>{{USER}} · Nivel {{LEVEL}}</span><a class="exit-link" href="/salir" target="_top">Salir</a>
+    <span class="local-state account-chip" title="{{NAME}}"><span class="state-dot"></span>{{USER}} · Nivel {{LEVEL}}</span><button class="exit-link" id="mi-cuenta" type="button">Mi cuenta</button><a class="exit-link" href="#salir" id="cerrar-sesion">Salir</a>
   </header>
   <main id="main" tabindex="-1"><div id="page"></div></main>
   <dialog id="modal" aria-labelledby="dialog-title"><div id="modal-body"></div></dialog>

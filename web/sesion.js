@@ -15,9 +15,9 @@ const Portal = (() => {
   const canManage = level <= 2;
   const start = canCross ? "cruce" : "consulta";
   async function request(path, options = {}) {
-    const res = await fetch(path, {cache:"no-store", ...options});
+    const res = await Access.response(path,options);
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) { location.replace("/"); throw new Error("Vuelve a iniciar sesión."); }
+    if (res.status === 401) { location.reload(); throw new Error("Vuelve a iniciar sesión."); }
     if (!res.ok) throw new Error(data.error || "No se pudo completar la operación.");
     return data;
   }
@@ -34,8 +34,8 @@ const Portal = (() => {
   }
   async function verify() {
     try {
-      const res = await fetch("/api/sesion", {cache:"no-store"});
-      if (res.status === 401 || res.status === 403) { location.replace("/"); return; }
+      const res = await Access.response("/api/sesion");
+      if (res.status === 401 || res.status === 403) { location.reload(); return; }
       if (!res.ok) return;
       const me = await res.json();
       if (me.level !== level || me.username !== username) location.reload();

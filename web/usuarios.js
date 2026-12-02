@@ -27,9 +27,9 @@ const Users = (() => {
     const chosen=u?.level || 5;
     const attrs=' class="input" required';
     const form='<form id="user-form"><div class="field"><label for="user-name">Nombre de la persona</label><input id="user-name" name="name" maxlength="80" '+attrs+' value="'+esc(u?.name || "")+'"></div>'+
-      (u?'<p class="body-copy">'+esc(u.username)+' · '+esc(u.email)+'</p>':'<div class="form-grid"><label class="field">Nombre de usuario<input name="username" class="input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" placeholder="ej. ana.perez" autocomplete="off" autocapitalize="none" required></label><label class="field">Correo de inicio de sesión<input name="email" class="input" type="email" maxlength="254" autocomplete="off" autocapitalize="none" required></label></div><p class="body-copy">Registra el correo que usa tu compañero en ChatGPT. Después, compártele el vínculo de entrada del equipo.</p>')+
+      (u?'<p class="body-copy">'+esc(u.username)+' · '+esc(u.email)+'</p>':'<div class="form-grid"><label class="field">Nombre de usuario<input name="username" class="input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" placeholder="ej. ana.perez" autocomplete="off" autocapitalize="none" required></label><label class="field">Correo<input name="email" class="input" type="email" maxlength="254" autocomplete="off" autocapitalize="none" required></label></div><p class="body-copy">Al crear la cuenta recibirás un enlace para que la persona elija su contraseña.</p>')+
       '<label class="field">Nivel de permiso<select id="user-level" name="level">'+options(levels().map(n=>[n,label(n)]),chosen)+'</select></label><p id="role-description" class="body-copy">'+esc(Portal.levels[chosen][1])+'</p>'+
-      (u?'<label class="checkrow"><input type="checkbox" name="active" '+(u.active?"checked":"")+'> Usuario activo</label>':'')+
+      (u?'<label class="checkrow"><input type="checkbox" name="active" '+(u.active?"checked":"")+'> Usuario activo</label><label class="checkrow"><input type="checkbox" name="reset"> Generar nuevo enlace para definir contraseña</label>':'')+
       '<p id="user-error" class="form-error" role="alert"></p><div class="actions">'+btn("close","Cancelar","close") .replace("<button ","<button type=\"button\" ")+'<button type="submit" class="btn primary">'+(u?"Guardar cambios":"Crear usuario")+'</button></div></form>';
     modal(u?"Editar usuario":"Crear usuario",form);
     $("#user-level").onchange=e=>$("#role-description").textContent=Portal.levels[Number(e.target.value)][1];
@@ -39,13 +39,14 @@ const Users = (() => {
     event.preventDefault();
     const form=event.currentTarget,fields=new FormData(form),id=currentId,user=list.find(u=>u.id===id);
     const data={name:String(fields.get("name")).trim(),level:Number(fields.get("level"))};
-    if(id)Object.assign(data,{version:user.version,active:fields.has("active")});
+    if(id)Object.assign(data,{version:user.version,active:fields.has("active"),reset:fields.has("reset")});
     else Object.assign(data,{username:fields.get("username"),email:fields.get("email")});
     const submit=form.querySelector('[type="submit"]');submit.disabled=true;setError("user-error","");
     try{
-      await Portal.request(id?"/api/usuarios/"+encodeURIComponent(id):"/api/usuarios",{method:id?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+      const outcome=await Portal.request(id?"/api/usuarios/"+encodeURIComponent(id):"/api/usuarios",{method:id?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
       $("#modal").close();notify(id?"Permisos del usuario actualizados.":"Usuario creado. Ya puedes compartirle el vínculo del equipo.");
       if(view()==="usuarios") await render();
+      if(outcome.code)Access.showInvite(outcome.code);
     }catch(e){setError("user-error",e.message);submit.disabled=false;}
   }
   return {render,edit};
