@@ -26,7 +26,9 @@ const Access=(()=>{
   function forgetSaved(){Dispositivo.forget(saved);saved="";token="";loginMode();}
   other.onclick=()=>{forgetSaved();form.elements.username.focus();};
   loginMode();
-  if(location.hash)history.replaceState(null,"",address.pathname);
+  window.addEventListener("hashchange",()=>{
+    if(new URLSearchParams(location.hash.slice(1)).get("activar"))location.reload();
+  });
   if(activation){
     document.querySelector("#title").textContent="Crea tu contraseña";
     document.querySelector("#identidad").hidden=true;form.elements.username.required=false;
@@ -64,16 +66,14 @@ const Access=(()=>{
   }
   function showInvite(code){
     const url=new URL(address);url.hash=new URLSearchParams({activar:code});
-    modal("Enlace de activación",'<p>Comparte este enlace con la persona que recibirá la cuenta. Puede usarlo una vez durante las próximas 24 horas para elegir su contraseña.</p><label class="field">Enlace personal<input class="input" id="link-equipo" readonly></label><button type="button" class="btn" id="copiar">Copiar enlace</button>');
-    const input=document.getElementById("link-equipo");input.value=url.href;
+    modal("Enlace de activación",'<p>Comparte este enlace con la persona que recibirá la cuenta. Puede usarlo una vez durante las próximas 24 horas para elegir su contraseña.</p><label class="field">Enlace personal<input class="input" id="link-equipo" readonly></label><a class="btn primary" id="abrir-activacion" target="_blank" rel="noopener noreferrer">Abrir para crear contraseña</a> <button type="button" class="btn" id="copiar">Copiar enlace</button>');
+    const input=document.getElementById("link-equipo");input.value=url.href;document.getElementById("abrir-activacion").href=url.href;
     document.getElementById("copiar").onclick=async()=>{input.select();try{await navigator.clipboard.writeText(url.href);notify("Enlace copiado.");}catch{notify("Selecciona y copia el enlace.");}};
   }
 
-  submit.disabled=true;
   response("/api/estado",{headers:{"Content-Type":"application/json"}})
     .then(async res=>{if(!res.ok || !(await res.json()).disponible)throw Error();})
-    .catch(()=>{form.querySelector("[role=status]").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";})
-    .finally(()=>{submit.disabled=false;});
+    .catch(()=>{form.querySelector("[role=status]").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
   form.onsubmit=async e=>{
     e.preventDefault();const button=submit,feedback=form.querySelector("[role=status]");feedback.textContent="";button.disabled=true;
     try{
@@ -85,7 +85,7 @@ const Access=(()=>{
         me=await res.json();activeCookie=saved;await start(me);
       }else if(activation){
         if(form.elements.password.value!==form.elements.confirm.value)throw Error("Las contraseñas no coinciden.");
-        await call("/api/activar",{code:activation,password:form.elements.password.value});activation=null;loginMode();
+        await call("/api/activar",{code:activation,password:form.elements.password.value});activation=null;history.replaceState(null,"",location.pathname+location.search);loginMode();
         for(const toggle of form.querySelectorAll('.eye-control[aria-pressed="true"]'))toggle.click();
         form.reset();document.querySelector("#title").textContent="Iniciar sesión";document.querySelector("#identidad").hidden=false;form.elements.username.required=true;
         document.querySelector("#confirmacion").hidden=true;form.elements.confirm.required=false;form.elements.password.minLength=0;form.elements.password.autocomplete="current-password";document.querySelector("#etiqueta").textContent="Contraseña";button.textContent="Ingresar";feedback.textContent="Contraseña guardada. Ya puedes entrar.";form.elements.username.focus();
