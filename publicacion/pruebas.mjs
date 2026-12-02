@@ -1,55 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { webcrypto } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { runInNewContext } from "node:vm";
+import { descifrarPaquete } from "./descifrar.mjs";
 import { cifrar, integrarAplicacion } from "../compilar.mjs";
 import E from "../engine.js";
 import F from "../files.js";
 
-const template = await readFile(new URL("./entrada.html", import.meta.url), "utf8");
-const runtime = template.match(/<script>\s*([\s\S]+?)<\/script>/)[1];
 const pair = await webcrypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
 const pub = await webcrypto.subtle.exportKey("jwk", pair.publicKey);
 const privateKey = await webcrypto.subtle.exportKey("jwk", pair.privateKey);
 const html = await integrarAplicacion();
 const envelope = await cifrar(html, pub);
 
-async function visitar(fragment, paquete = envelope) {
-  const nodes = Object.fromEntries(["paquete","entrada","contenedor","estado","mensaje"].map(id => [
-    id, { hidden: false, replaceChildren() {}, append(node) { this.frame = node; } },
-  ]));
-  nodes.paquete.textContent = JSON.stringify(paquete);
-  let apertura;
-  const context = {
-    crypto: webcrypto, window: { crypto: webcrypto }, URLSearchParams, Uint8Array, TextEncoder, Blob, URL, atob,
-    location: { hash: fragment },
-    document: { getElementById: id => nodes[id], createElement: () => ({}) },
-    addEventListener(event, action) { if (event === "hashchange") apertura = action; },
-  };
-  // Abrir una sola vez con el mismo manejador que usa la página.
-  runInNewContext(runtime.replace(/\n\s*abrir\(\);\s*\n\s*\}\)\(\);/, "\n})();"), context);
-  await apertura();
-  return nodes;
-}
-
-test("El vínculo correcto abre el HTML íntegro con sus estilos y programas", async () => {
-  const nodes = await visitar("#acceso=" + privateKey.d);
-  assert.equal(nodes.contenedor.hidden, false);
-  const response = await fetch(nodes.contenedor.frame.src);
-  assert.equal(await response.text(), html);
-  URL.revokeObjectURL(nodes.contenedor.frame.src);
+test("La invitación abre el HTML íntegro y conserva las dependencias locales", async () => {
+  assert.equal(await descifrarPaquete(envelope, privateKey.d, webcrypto), html);
   assert.ok(!html.includes('<script defer src="./'));
   assert.ok(!JSON.stringify(envelope).includes(privateKey.d));
 });
 
-test("La dirección base, un vínculo incorrecto y un paquete alterado quedan cerrados", async () => {
-  const corrupt = {...envelope, ciphertext: (envelope.ciphertext[0] === "A" ? "B" : "A") + envelope.ciphertext.slice(1)};
-  for (const [fragment, pack] of [["", envelope], ["#acceso=incompleto", envelope], ["#acceso="+"A".repeat(43), envelope], ["#acceso=" + privateKey.d, corrupt]]) {
-    const nodes = await visitar(fragment, pack);
-    assert.equal(nodes.contenedor.hidden, true);
-    assert.equal(nodes.contenedor.frame, undefined);
+test("Se rechazan claves ausentes, incorrectas y publicaciones alteradas", async () => {
+  const other = await webcrypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const unrelated = (await webcrypto.subtle.exportKey("jwk", other.privateKey)).d;
+  for (const key of ["", "incompleto", unrelated]) {
+    await assert.rejects(descifrarPaquete(envelope, key, webcrypto));
   }
+  const corrupted = { ...envelope, ciphertext: (envelope.ciphertext[0] === "A" ? "B" : "A") + envelope.ciphertext.slice(1) };
+  await assert.rejects(descifrarPaquete(corrupted, privateKey.d, webcrypto));
 });
 
 test("El cruce distingue presencia y diferencias y conserva identificadores como texto", () => {

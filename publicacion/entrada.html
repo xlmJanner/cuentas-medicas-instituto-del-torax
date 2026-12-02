@@ -6,14 +6,14 @@
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#29234e">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src blob:; img-src 'self' data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Cuentas Médicas - Instituto del Tórax</title>
   <link rel="icon" href="MARCA_INTEGRADA">
   <style>
     :root{font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#23233b;background:#f7f8fb;color-scheme:light}
     *{box-sizing:border-box}body{margin:0}.entrada{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}.tarjeta{width:min(100%,470px);background:white;border:1px solid #e1dfec;border-radius:18px;padding:clamp(24px,5vw,40px);box-shadow:0 12px 46px #2a24520b}
     .marca{display:flex;align-items:center;gap:11px;margin-bottom:28px;color:#352a68}.marca img{width:43px;height:43px}.marca b,.marca span{display:block}.marca span{font-size:.86rem;color:#5e6072}
-    h1{font-size:clamp(1.5rem,4vw,2rem);letter-spacing:-.045em;line-height:1.15;margin:0 0 10px}p{margin:0;color:#55586d}.contenedor{position:fixed;inset:0;background:white}.contenedor iframe{width:100%;height:100%;border:0;display:block}[hidden]{display:none!important}
+    h1{font-size:clamp(1.5rem,4vw,2rem);letter-spacing:-.045em;line-height:1.15;margin:0 0 10px}p{margin:0;color:#55586d}[hidden]{display:none!important}
     noscript{display:block;margin-top:12px;color:#73542c}
   </style>
 </head>
@@ -24,68 +24,56 @@
     <p id="mensaje" role="status">Para entrar, abre el vínculo completo que te compartió el equipo de cuentas médicas.</p>
     <noscript>Activa JavaScript para abrir la aplicación.</noscript>
   </section></main>
-  <div id="contenedor" class="contenedor" hidden></div>
   <script id="paquete" type="application/json">PAQUETE_CIFRADO</script>
-  <script>
-  (() => {
-    "use strict";
-    const envelope = JSON.parse(document.getElementById("paquete").textContent);
-    const entrada = document.getElementById("entrada");
-    const contenedor = document.getElementById("contenedor");
-    const estado = document.getElementById("estado");
-    const mensaje = document.getElementById("mensaje");
-    let revision = 0;
-    let programURL;
-    function bytes(encoded) {
-      return Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+  <script type="module">
+  /* MODULO_DESCIFRADO */
+  const paquete = JSON.parse(document.getElementById("paquete").textContent);
+  const mensaje = document.getElementById("mensaje");
+  let revision = 0;
+
+  function montarPagina(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const scripts = Array.from(doc.scripts).map(script => {
+      const contenido = script.textContent;
+      script.remove();
+      return contenido;
+    });
+    const copiar = nodo => document.importNode(nodo, true);
+    const politica = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    const robots = document.querySelector('meta[name="robots"]');
+    document.documentElement.lang = doc.documentElement.lang;
+    document.head.replaceChildren(politica, robots, ...Array.from(doc.head.childNodes, copiar));
+    document.body.replaceChildren(...Array.from(doc.body.childNodes, copiar));
+    for (const texto of scripts) {
+      const script = document.createElement("script");
+      script.textContent = texto;
+      document.body.appendChild(script);
     }
-    async function abrir() {
-      const current = ++revision;
-      contenedor.replaceChildren();
-      contenedor.hidden = true;
-      entrada.hidden = false;
-      if (programURL) { URL.revokeObjectURL(programURL); programURL = undefined; }
-      estado.textContent = "Acceso por vínculo privado";
+  }
+
+  async function abrir() {
+    const current = ++revision;
+    const invitation = new URLSearchParams(location.hash.slice(1)).get("acceso");
+    if (!invitation) {
       mensaje.textContent = "Para entrar, abre el vínculo completo que te compartió el equipo de cuentas médicas.";
-      const invitation = new URLSearchParams(location.hash.slice(1)).get("acceso");
-      if (!invitation) return;
-      if (!/^[a-zA-Z0-9_-]{43}$/.test(invitation)) {
-        mensaje.textContent = "El vínculo está incompleto o es incorrecto. Abre de nuevo la dirección completa.";
-        return;
-      }
-      if (!window.crypto || !crypto.subtle) {
-        mensaje.textContent = "Abre el vínculo por HTTPS en una versión actualizada de tu navegador.";
-        return;
-      }
-      try {
-        mensaje.textContent = "Abriendo la aplicación…";
-        const params = { name: "ECDH", namedCurve: "P-256" };
-        const recipient = await crypto.subtle.importKey("jwk", { ...envelope.recipient, d: invitation }, params, false, ["deriveBits"]);
-        const sender = await crypto.subtle.importKey("jwk", envelope.sender, params, false, []);
-        const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: sender }, recipient, 256);
-        const material = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
-        const aes = await crypto.subtle.deriveKey({
-          name: "HKDF", hash: "SHA-256", salt: bytes(envelope.salt),
-          info: new TextEncoder().encode("Instituto del Torax | Cuentas Medicas | v1")
-        }, material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-        const page = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(envelope.iv) }, aes, bytes(envelope.ciphertext));
-        if (revision !== current) return;
-        programURL = URL.createObjectURL(new Blob([page], { type: "text/html;charset=utf-8" }));
-        const frame = document.createElement("iframe");
-        frame.title = "Cuentas Médicas - Instituto del Tórax";
-        frame.referrerPolicy = "no-referrer";
-        frame.src = programURL;
-        contenedor.append(frame);
-        entrada.hidden = true;
-        contenedor.hidden = false;
-      } catch {
-        if (revision !== current) return;
-        mensaje.textContent = "Este vínculo no permite abrir la aplicación. Usa la dirección completa que te compartió el equipo.";
-      }
+      return;
     }
-    addEventListener("hashchange", abrir);
-    abrir();
-  })();
+    if (!window.crypto || !crypto.subtle) {
+      mensaje.textContent = "Abre el vínculo por HTTPS en una versión actualizada de tu navegador.";
+      return;
+    }
+    try {
+      mensaje.textContent = "Abriendo la aplicación…";
+      const html = await descifrarPaquete(paquete, invitation);
+      if (current !== revision) return;
+      removeEventListener("hashchange", abrir);
+      montarPagina(html);
+    } catch {
+      if (current === revision) mensaje.textContent = "Este vínculo no permite abrir la aplicación. Usa la dirección completa que te compartió el equipo.";
+    }
+  }
+  addEventListener("hashchange", abrir);
+  abrir();
   </script>
 </body>
 </html>

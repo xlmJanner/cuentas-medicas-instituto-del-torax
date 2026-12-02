@@ -54,8 +54,10 @@ export async function compilar() {
   const icon = "data:image/svg+xml;base64," + b64(await read("marca.svg"));
   const shell = (await read("publicacion/entrada.html")).replaceAll("MARCA_INTEGRADA", icon)
     .replace("PAQUETE_CIFRADO", () => JSON.stringify(envelope));
+  const client = await read("publicacion/descifrar.mjs");
+  const output = shell.replace("/* MODULO_DESCIFRADO */", () => client);
   await mkdir(new URL("salida/", root), { recursive: true });
-  await writeFile(new URL("salida/index.html", root), shell, "utf8");
+  await writeFile(new URL("salida/index.html", root), output, "utf8");
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await compilar();
