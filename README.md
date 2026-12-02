@@ -1,23 +1,28 @@
-# Cuentas Médicas – Instituto del Tórax
+# Cuentas Médicas - Instituto del Tórax
 
-Aplicación web estática. El archivo `index.html` contiene todo el código; no necesita instalación, servidor ni dependencias externas.
+Aplicación en español para conciliar dos bases de cuentas médicas, consultar pacientes y exportar el detalle de una revisión. Abre `index.html` en un navegador actualizado o sirve esta carpeta con un servidor de archivos estáticos.
 
-## Publicar en GitHub Pages
-1. En tu repositorio público, abre **Code → Add file → Upload files**.
-2. Sube `index.html` (no el ZIP, ni una carpeta que lo contenga). Opcional: sube este README.
-3. Pulsa **Commit changes**.
-4. Ve a **Settings → Pages → Build and deployment**, selecciona **Deploy from a branch**, rama `main` y carpeta `/ (root)`. Pulsa **Save**.
-5. Cuando finalice la publicación, abre **Visit site**. Si la rama tiene otro nombre, selecciona la rama donde subiste el archivo.
+## Flujo de trabajo
 
-## Uso
-- Carga un archivo XLSX, CSV o TSV por base y selecciona hoja y fila de encabezados.
-- Para cruzar bases, elige la columna identificadora de cada una y opcionalmente los campos a comparar. Puedes elegir texto exacto, texto sin distinguir mayúsculas, o números con coma/punto decimal.
-- Filtra coincidencias, diferencias, presencia exclusiva, duplicados y registros sin identificador. Los duplicados se marcan para revisión, no se emparejan automáticamente.
-- En la pestaña de búsqueda, consulta registros de una base o detecta duplicados y valores vacíos.
-- Exporta resultados y registros originales filtrados en XLSX. El ejemplo ficticio permite probar el flujo sin información real.
+1. Reemplaza los archivos de ejemplo por bases XLSX, CSV, TSV o TXT. Para Excel, elige la hoja y la fila de encabezados.
+2. En **Configurar cruce**, relaciona los identificadores de ambas bases. Usa una clave compuesta, como documento y factura, cuando el mismo paciente tenga varias cuentas.
+3. Elige qué campos comparar y cómo interpretar texto, cifras o fechas. Ejecuta el cruce para distinguir registros comunes, ausentes y con diferencias.
+4. Abre **Ver** en una fila para consultar ambos valores. **Exportar** descarga los resultados que pasan el filtro actual en Excel o CSV.
 
-## Seguridad y límites
-- No hay servidor, cuentas de usuario, almacenamiento persistente ni servicios externos. Los archivos se procesan en memoria local. Los archivos de exportación quedan en las descargas del dispositivo.
-- GitHub Pages público permite que cualquiera acceda al sitio y a su código. No subas datos de pacientes al repositorio ni a su historial. La aplicación no proporciona autenticación ni certificación de cumplimiento. Usa datos reales únicamente tras revisión y autorización institucional.
-- XLSX sin cifrado; no se admite XLS antiguo ni se recalculan fórmulas. Se leen valores subyacentes, no todos los formatos visuales de Excel: fechas pueden aparecer como números de serie y ceros de formato pueden perderse. Guarda identificadores como texto. Límite de 50 MB por archivo, 2 millones de celdas, 250.000 filas por hoja XLSX; el rendimiento depende del equipo. Los CSV con separadores ambiguos pueden requerir guardarlos como XLSX.
-- Utiliza un navegador moderno con soporte de DecompressionStream para XLSX. No se garantiza funcionamiento en todos los equipos ni con todos los archivos. Verifica las cifras con tus archivos de prueba antes de usar resultados operativos.
+**Consulta de pacientes** funciona con una o dos bases y permite búsquedas exactas o parciales. La herramienta marca las claves vacías y repetidas para revisión. En la demostración, `DEMO-0002` aparece en ambos archivos con importes distintos.
+
+## Archivos y sesión
+
+La aplicación procesa los datos en la memoria de la pestaña. Recargarla o cerrarla termina la sesión. El repositorio contiene el código y datos ficticios de ejemplo. Los libros protegidos con contraseña requieren una copia sin protección. Cada base admite hasta 30 MB por archivo, 100.000 registros, 512 columnas y cuatro millones de celdas.
+
+## Auditar y exportar
+
+En **Bases cargadas** puedes elegir una columna, ver sus valores repetidos o vacíos y exportar las filas originales del filtro. La búsqueda de pacientes también permite descargar las filas encontradas en cada base.
+
+## Publicación en GitHub Pages
+
+La rama `fuentes` contiene la aplicación editable. `edicion-anterior/` conserva los archivos que ya estaban en el repositorio. La rama `main` contiene el HTML publicado. El vínculo completo de invitación abre la aplicación en el navegador. Cualquier persona que reciba ese vínculo puede reenviarlo. El código público permite ejecutar una copia propia.
+
+Con Node 20 o posterior, ejecuta `node --test publicacion/pruebas.mjs` y después `node compilar.mjs`. Publica el archivo `salida/index.html` en la raíz de `main`. El constructor usa la clave pública de `publicacion/clave-publica.json`, de modo que las actualizaciones siguen abriendo con el mismo vínculo sin tener que introducir la invitación privada.
+
+La invitación queda en el fragmento del vínculo. La entrada usa Web Crypto con ECDH P-256, HKDF-SHA-256 y AES-GCM para abrir el paquete en el dispositivo. La invitación privada se comparte por separado. Para rotarla, genera un nuevo par P-256, sustituye solo la clave pública, vuelve a compilar y distribuye el nuevo vínculo por un canal privado.

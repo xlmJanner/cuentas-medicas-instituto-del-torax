@@ -1,0 +1,113 @@
+"use strict";
+const E=MedEngine,F=MedFiles,$=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),ic=n=>'<svg class="ico" aria-hidden="true"><use href="#i-'+n+'"/></svg>';
+let bases=E.demoBases(),cfg=E.suggest(bases),groups=E.reconcile(bases,cfg),filter="all",query="",page=0,target=0,visible=[],pending=null,draft=null,lookup=null,baseSide=0,basePage=0;
+let rawMode="all",rawColumn=0,rawRows=[];
+const view=()=>["consulta","bases"].includes(location.hash.slice(1))?location.hash.slice(1):"cruce";
+const titles={cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas"};
+const btn=(action,label,icon,cls="btn",disabled=false)=>'<button class="'+cls+'" data-do="'+action+'" '+(disabled?"disabled":"")+'>'+ic(icon)+esc(label)+'</button>';
+const options=(values,sel)=>values.map(([v,t])=>'<option value="'+esc(v)+'" '+(String(v)===String(sel)?"selected":"")+'>'+esc(t)+'</option>').join("");
+const cols=(b,sel)=>options((b?.headers||[]).map((h,i)=>[i,h]),sel);
+const table=(headers,rows)=>'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+function modal(title,body,actions=""){const d=$("#modal");$("#modal-body").innerHTML='<header class="dialog-head"><h2 id="dialog-title">'+esc(title)+'</h2>'+btn("close","","close","icon-btn").replace("<button",'<button aria-label="Cerrar"')+'</header><div class="dialog-content">'+body+'</div>'+(actions?'<footer class="dialog-actions">'+actions+'</footer>':"");if(!d.open)d.showModal();}
+function notify(s){const t=$("#toast");t.textContent=s;t.hidden=false;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.hidden=true,4500);}
+const sample=()=>bases.some(b=>b?.demo);
+function art(){return '<div class="hero-art" aria-hidden="true"><div class="art-orbit"></div>'+["a","b"].map((x,i)=>'<div class="art-card art-'+x+'"><div class="art-head">'+ic("sheet")+'Base '+(i+1)+'</div><div class="art-lines">'+'<i></i>'.repeat(12)+'</div></div>').join("")+'<span class="art-check">'+ic("check")+'</span></div>';}
+function cards(){return '<div class="base-cards">'+bases.map((b,i)=>'<article class="base-card side-'+(i?"b":"a")+'" data-drop="'+i+'"><div class="base-main"><span class="file-mark">'+ic("sheet")+'</span><div class="base-text"><div class="base-kicker">Base '+(i+1)+'</div><div class="base-name">'+esc(b?.name||"Seleccionar archivo")+'</div><div class="base-meta">'+(b?b.rows.length.toLocaleString("es-CO")+' registros · '+b.headers.length+' columnas':"Excel, CSV o texto delimitado")+'</div></div></div><div class="base-foot">'+btn("upload"+i,b?"Cambiar archivo":"Cargar archivo","upload","base-act")+btn("preview"+i,"Vista previa","eye","base-act secondary",!b)+'</div></article>').join("")+'</div>';}
+function render(){
+ const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ const desc={cruce:"Compara tus bases y encuentra coincidencias, ausencias y diferencias entre los registros.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Carga tus archivos y revisa los registros originales de cada base."};
+ $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
+ if(v==="consulta"){lookupForm();return;}
+ $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
+ if(v==="bases"){baseTable();return;}
+ $("#work").insertAdjacentHTML("beforeend",'<div class="run-row"><span class="key-hint">'+ic("key")+'<span>'+(cfg.keys.length?'Clave de cruce · '+esc(cfg.keys.map(p=>bases[0].headers[p.a]).join(" + ")):"Selecciona tus bases y sus columnas de identificación.")+'</span></span>'+btn("run","Ejecutar cruce","play","btn primary",!bases.every(Boolean))+'</div><section class="section"><div class="section-heading"><h2>Resultados del cruce</h2>'+btn("export","Exportar","download","btn",!groups)+'</div><div id="result"></div></section>');
+ if(!groups){$("#result").innerHTML='<div class="panel empty">Carga las dos bases, configura la clave y ejecuta el cruce.</div>';return;}
+ const c=E.counts(groups);
+ $("#result").innerHTML='<div class="summary">'+[["both","En ambas bases","intersect","violet"],["onlyA","Solo en base 1","side1","blue"],["onlyB","Solo en base 2","side2","green"],["different","Con diferencias","alert","gold"]].map(([k,l,i,t])=>'<button class="metric '+t+(filter===k?" active":"")+'" data-do="filter-'+k+'"><span class="metric-mark">'+ic(i)+'</span><strong class="metric-value">'+c[k]+'</strong><span class="metric-name">'+l+'</span></button>').join("")+'</div>'+(c.review?'<div class="note warn">'+ic("alert")+'<button class="inline" data-do="filter-attention">Revisar '+c.review+' resultados con claves o campos pendientes</button></div>':'')+'<div class="panel table-panel"><div class="table-tools"><label class="searchbox">'+ic("search")+'<input id="q" class="input" aria-label="Buscar en resultados" placeholder="Buscar por documento o valor" value="'+esc(query)+'"></label><select id="filter" class="select-small" aria-label="Filtrar resultados">'+options([["all","Todos los resultados"],["both","En ambas bases"],["onlyA","Solo en base 1"],["onlyB","Solo en base 2"],["different","Con diferencias"],["equal","Coincide"],["attention","Por revisar"]],filter)+'</select></div><div id="rows"></div></div>';results();
+}
+function results(){const q=E.fold(query);visible=groups.filter(g=>E.isVisible(g,filter)&&(!q||g.rows.some((rr,s)=>rr.some(i=>bases[s].rows[i].v.some(x=>E.fold(x).includes(q))))));const items=visible.slice(page*20,page*20+20);$("#rows").innerHTML=items.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Clave de cruce</th><th>Base 1</th><th>Base 2</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>'+items.map((g,j)=>'<tr><td class="mono">'+esc(g.key.join(" / ")||"Sin clave")+'</td>'+g.rows.map(r=>'<td>'+(r.length?'<span class="presence">'+ic("check")+'Presente'+(r.length>1?' ('+r.length+')':'')+'</span>':'<span class="dash">Ausente</span>')+'</td>').join("")+'<td><span class="state-pill '+g.status+'">'+esc(E.labels[g.status])+'</span></td><td>'+btn("detail"+(page*20+j),"Ver","eye","base-act")+'</td></tr>').join("")+'</tbody></table></div>'+pager(page,visible.length,"res"):'<p class="empty">Ningún resultado coincide con la búsqueda.</p>';}
+function pager(n,total,id){return '<div class="page-bar"><span>'+Math.min(n*20+1,total)+'–'+Math.min((n+1)*20,total)+' de '+total+'</span><div class="page-buttons">'+btn(id+"Prev","Anterior","left","btn",!n)+btn(id+"Next","Siguiente","right","btn",(n+1)*20>=total)+'</div></div>';}
+function raw(b,rows){return table(["Fila",...b.headers],rows.map(r=>[r.n,...Array.from({length:b.headers.length},(_,i)=>r.v[i]??"")]));}
+function resetRaw(side) {
+  basePage = 0;
+  rawMode = "all";
+  rawRows = [];
+  rawColumn = Math.max(0, bases[side]?.headers.findIndex(h => E.family(h) === "#0") ?? 0);
+}
+function baseTable() {
+  const b = bases[baseSide];
+  const selectors = btn("preview0","Base 1","sheet") + btn("preview1","Base 2","sheet");
+  let body = '<p class="empty">Carga un archivo en esta base.</p>';
+  if (b) {
+    rawRows = E.auditRows(b, rawColumn, rawMode);
+    const modes = [["all","Todos los registros"],["duplicate","Valores repetidos"],["missing","Valores vacíos"]];
+    body = '<div class="lookup-header"><h3>' + esc(b.name) + '</h3>' +
+      btn("rawExport","Exportar filas","download","btn",!rawRows.length) +
+      '</div><div class="table-tools"><label class="field">Columna que se revisa<select id="rawColumn">' +
+      cols(b, rawColumn) + '</select></label><label class="field">Mostrar<select id="rawMode">' +
+      options(modes,rawMode) + '</select></label></div>' +
+      (rawRows.length ? raw(b, rawRows.slice(basePage*20,basePage*20+20)) + pager(basePage,rawRows.length,"base") :
+      '<p class="empty">Ningún registro cumple este filtro.</p>');
+  }
+  $("#work").insertAdjacentHTML("beforeend", '<section class="section"><div class="section-heading"><h2>Registros originales</h2>' +
+    '<div class="actions">' + selectors + '</div></div><div class="panel" id="baseview">' + body + '</div></section>');
+}
+function downloadBlob(blob, filename) {
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download=filename;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function exportOriginal(b, records, name) {
+  function* output() {
+    yield ["Fila de origen",...b.headers];
+    for (const record of records) yield [String(record.n),...b.headers.map((_,i)=>record.v[i]??"")];
+  }
+  downloadBlob(F.xlsxReport(output()),name+".xlsx");
+}
+function lookupForm(){const b0=bases[0],b1=bases[1];$("#work").innerHTML='<section class="section panel form-card"><div class="section-heading"><h2>Buscar paciente</h2></div><form id="lookform"><div class="form-grid">'+bases.map((b,i)=>'<label class="field">Campo en base '+(i+1)+'<select id="col'+i+'" '+(!b?"disabled":"")+'>'+cols(b,lookup?.cols[i]??Math.max(0,b?.headers.findIndex(h=>E.family(h)==="#0")||0))+'</select></label>').join("")+'</div><div class="lookup-line"><label class="field">Documento o valor<input class="input" id="lookq" required value="'+esc(lookup?.q||"")+'" placeholder="'+(sample()?"Por ejemplo, DEMO-0002":"Ingresa el valor que buscas")+'"></label><button class="btn primary" '+(!b0&&!b1?"disabled":"")+'>'+ic("search")+'Buscar</button></div><label class="checkrow"><input type="checkbox" id="partial" '+(lookup?.partial?"checked":"")+'>Buscar también coincidencias parciales</label></form></section><div id="found"></div>';if(lookup)found();}
+function found(){$("#found").innerHTML=bases.map((b,s)=>{if(!b)return '<div class="note">Base '+(s+1)+' sin cargar.</div>';const r=lookup.rows[s],n=lookup.pages[s];return '<section class="panel lookup-block"><div class="lookup-header"><div><h3>Base '+(s+1)+' · '+esc(b.name)+'</h3><p>'+r.length+' registros encontrados</p></div>'+btn('lookExport'+s,'Exportar filas','download','btn',!r.length)+'</div>'+(r.length?raw(b,r.slice(n*20,n*20+20))+pager(n,r.length,"look"+s):'<p class="empty">El valor buscado no aparece en esta base.</p>')+'</section>';}).join("");}
+function config(){const pair=(p,k,i)=>'<div class="pair '+(k==="fields"?"has-mode":"")+'">'+["a","b"].map((s,n)=>'<label class="field">Base '+(n+1)+'<select data-p="'+k+' '+i+' '+s+'">'+cols(bases[n],p[s])+'</select></label>').join("")+(k==="fields"?'<label class="field">Comparación<select data-p="fields '+i+' mode">'+options(Object.entries(E.modeLabels),p.mode)+'</select></label>':'')+btn("remove-"+k+"-"+i,"","trash","icon-btn").replace("<button",'<button aria-label="Quitar par"')+'</div>';modal("Configurar cruce",'<p class="body-copy">Relaciona las columnas de los dos archivos. Puedes combinar documento y factura para distinguir varias cuentas de un paciente.</p>'+[["keys","Clave de cruce"],["fields","Campos que se comparan"]].map(([k,l])=>'<section class="subsection"><h3>'+l+'</h3>'+draft[k].map((p,i)=>pair(p,k,i)).join("")+btn("add-"+k,"Añadir par","plus","quiet-btn")+'</section>').join("")+'<div id="cfgerror" role="alert"></div>',btn("close","Cancelar","close")+btn("apply","Aplicar y cruzar","merge","btn primary"));}
+let importSeq=0;
+async function pick(file,s){const seq=++importSeq;try{const book=await F.openFile(file);if(seq!==importSeq)return;pending={s,name:file.name,book,index:0,sep:"",header:1};await importPreview();}catch(e){notify(e.message);}}
+async function importPreview(){const p=pending,rev=p.rev=(p.rev||0)+1;try{const m=await p.book.sheet(p.index,p.sep);if(p!==pending||rev!==p.rev)return;p.matrix=m;importDialog();}catch(e){if(p===pending&&rev===p.rev){p.matrix=[];importDialog(e.message);}}}
+function importDialog(error=""){const p=pending;if(!p)return;modal("Importar en base "+(p.s+1),'<p class="body-copy">'+esc(p.name)+'</p><div class="form-grid">'+(p.book.type==="xlsx"?'<label class="field">Hoja<select id="sheet">'+options(p.book.sheets.map((s,i)=>[i,s]),p.index)+'</select></label>':'<label class="field">Separador<select id="sep">'+options([["","Automático"],[";","Punto y coma"],[",","Coma"],["\t","Tabulación"],["|","Barra vertical"]],p.sep)+'</select></label>')+'<label class="field">Fila de encabezados<input type="number" id="headerrow" min="1" class="input" value="'+p.header+'"></label></div>'+(error?'<p class="note error">'+esc(error)+'</p>':'')+(p.matrix.length?table(["Fila","Vista previa"],Array.from({length:Math.min(5,Math.max(0,p.matrix.length-p.header+1))},(_,j)=>[p.header+j,(p.matrix[p.header-1+j]||[]).slice(0,8).join("  ·  ")])):'')+(p.matrix.formulas?'<div class="note warn">Hay fórmulas sin valor guardado. Recalcula y guarda el libro en Excel para incluir sus resultados.</div>':'')+(sample()?'<div class="note">'+ic("info")+'Al importar tu primer archivo se retiran ambas bases de ejemplo.</div>':''),btn("close","Cancelar","close")+btn("import","Usar esta base","check","btn primary",!p.matrix.length));}
+function reset(){groups=null;query="";filter="all";page=0;resetRaw(baseSide);lookup=null;cfg=E.suggest(bases);}
+function run(){try{groups=E.reconcile(bases,cfg);query="";filter="all";page=0;render();notify("Cruce completado · "+groups.length+" resultados.");}catch(e){notify(e.message);}}
+document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do]");if(!b)return;const a=b.dataset.do;
+ if(a==="close"){$("#modal").close();return;}
+ if(a==="guide"){modal("Guía de uso",'<div class="guide-list"><section><h3>1. Cargar bases</h3><p>Elige un archivo XLSX, CSV, TSV o TXT en cada tarjeta. En Excel puedes elegir hoja y fila de encabezados. Se admiten hasta 30 MB, 100.000 registros, 512 columnas y cuatro millones de celdas por base.</p></section><section><h3>2. Configurar y cruzar</h3><p>Elige los campos que identifican cada registro. Las claves conservan ceros iniciales y distinguen mayúsculas. El texto flexible ignora tildes, mayúsculas y espacios repetidos. Para importes colombianos usa coma decimal. Las claves repetidas se muestran para revisión.</p></section><section><h3>3. Consultar y exportar</h3><p>Consulta un documento incluso con una sola base. En el cruce, filtra los resultados y exporta el detalle a Excel o CSV. En ambas bases incluye también las claves con diferencias.</p></section><section><h3>Archivos en tu dispositivo</h3><p>Los datos se procesan en esta pestaña. Al recargarla se termina la sesión y vuelven los ejemplos ficticios. Descarga el informe antes de cerrar.</p></section></div>');return;}
+ if(a.startsWith("upload")){target=+a.slice(-1);$("#upload-file").value="";$("#upload-file").click();return;}
+ if(a.startsWith("preview")){baseSide=+a.slice(-1);resetRaw(baseSide);if(view()!=="bases")location.hash="bases";else render();return;}
+ if(a==="config"||(a==="run"&&!cfg.keys.length)){draft=structuredClone(cfg);config();return;}
+ if(a.startsWith("add-")){const k=a.split("-")[1],first=(s,side)=>Math.max(0,bases[side].headers.findIndex((_,n)=>!draft[k].some(p=>p[s]===n)));draft[k].push({a:first("a",0),b:first("b",1),...(k==="fields"?{mode:"text"}:{})});config();return;}
+ if(a.startsWith("remove-")){const [,k,i]=a.split("-");draft[k].splice(+i,1);config();return;}
+ if(a==="apply"){try{E.checkConfig(bases,draft);cfg=draft;$("#modal").close();run();}catch(e){$("#cfgerror").textContent=e.message;}return;}
+ if(a==="run"){run();return;}
+ if(a==="import"){try{const p=pending;const base=E.makeBase(p.matrix,p.name,+$("#headerrow").value,p.book.sheets[p.index]||"");if(sample())bases=[null,null];bases[p.s]=base;reset();$("#modal").close();render();notify("Base "+(p.s+1)+" cargada.");}catch(e){importDialog(e.message);}return;}
+ if(a.startsWith("filter-")){const k=a.slice(7);filter=filter===k?"all":k;page=0;render();return;}
+ if(a.startsWith("detail")){const g=visible[+a.slice(6)];const paired=g.rows.every(r=>r.length===1);modal("Detalle · "+(g.key.join(" / ")||"Sin clave"),'<p class="body-copy">'+esc(E.labels[g.status])+'</p>'+(paired&&cfg.fields.length?table(["Campo","Base 1","Base 2","Verificación"],cfg.fields.map((p,i)=>[bases[0].headers[p.a],bases[0].rows[g.rows[0][0]].v[p.a],bases[1].rows[g.rows[1][0]].v[p.b],E.fieldLabels[g.checks[i]]])):'')+g.rows.map((r,i)=>r.length?'<h3 class="group-title">Base '+(i+1)+' · '+r.length+' registros</h3>'+raw(bases[i],r.slice(0,25).map(n=>bases[i].rows[n]))+(r.length>25?'<p>Vista previa de 25 filas. La exportación incluye todas.</p>':''):'').join(""));return;}
+ if(a==="clear"){modal("¿Vaciar la sesión?","Se retirarán las dos bases y el resultado actual de esta pestaña.",btn("close","Cancelar","close")+btn("confirmClear","Vaciar sesión","trash","btn danger"));return;}
+ if(a==="confirmClear"){bases=[null,null];reset();$("#modal").close();render();return;}
+ if(a==="rawExport" || a.startsWith("lookExport") || a.startsWith("groupExport")){
+   try {
+     if(a==="rawExport")exportOriginal(bases[baseSide],rawRows,"Registros_base_"+(baseSide+1));
+     else {
+       const side=Number(a.slice(-1)),b=bases[side];
+       const data=a.startsWith("look")?lookup.rows[side]:visible.flatMap(g=>g.rows[side].map(i=>b.rows[i]));
+       exportOriginal(b,data,"Registros_filtrados_base_"+(side+1));
+     }
+     if($("#modal").open)$("#modal").close();
+   } catch(e){notify(e.message);}
+   return;
+ }
+ if(a==="export"){modal("Exportar resultados",'<p>'+visible.length+' resultados según los filtros actuales. El informe incluye filas de origen y valores de cada campo en ambas bases.</p><section class="subsection"><h3>Registros originales del filtro</h3><div class="actions">'+[0,1].map(s=>btn('groupExport'+s,'Filas de la base '+(s+1),'sheet','btn',!visible.some(g=>g.rows[s].length))).join('')+'</div></section>',btn("csv","Descargar CSV","download")+btn("xlsx","Descargar Excel","download","btn primary"));return;}
+ if(a==="csv"||a==="xlsx"){try{const rows=E.reportRows(visible,bases,cfg),blob=a==="csv"?F.csvReport(rows):F.xlsxReport(rows);downloadBlob(blob,"Cruce_cuentas_medicas."+a);$("#modal").close();}catch(e){notify(e.message);}return;}
+ const m=a.match(/^(res|base|look[01])(Prev|Next)$/);if(m){const d=m[2]==="Next"?1:-1;if(m[1]==="res"){page+=d;results();}else if(m[1]==="base"){basePage+=d;render();}else{lookup.pages[+m[1].slice(-1)]+=d;found();}}
+});
+document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;page=0;results();}});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="rawColumn"||t.id==="rawMode"){if(t.id==="rawColumn")rawColumn=+t.value;else rawMode=t.value;basePage=0;render();return;}if(t.id==="upload-file"&&t.files[0])pick(t.files[0],target);if(t.id==="filter"){filter=t.value;page=0;render();}if(t.dataset.p){const [k,i,s]=t.dataset.p.split(" ");draft[k][i][s]=s==="mode"?t.value:+t.value;}if(t.id==="sheet"||t.id==="sep"){if(t.id==="sheet")pending.index=+t.value;else pending.sep=t.value;pending.header=1;importPreview();}if(t.id==="headerrow"){pending.header=Math.max(1,Math.floor(+t.value)||1);importDialog();}});
+document.addEventListener("submit",e=>{if(e.target.id!=="lookform")return;e.preventDefault();const q=$("#lookq").value.trim(),partial=$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();});
+document.addEventListener("dragover",e=>{if(e.target.closest("[data-drop]"))e.preventDefault();});document.addEventListener("drop",e=>{const card=e.target.closest("[data-drop]");if(card){e.preventDefault();if(e.dataTransfer.files[0])pick(e.dataTransfer.files[0],+card.dataset.drop);}});
+function menu(open){$("#sidebar").classList.toggle("open",open);$("#scrim").hidden=!open;$("#menu").setAttribute("aria-expanded",String(open));}
+$("#menu").onclick=()=>menu($("#scrim").hidden);$("#scrim").onclick=()=>menu(false);$("#sidebar").onclick=e=>{if(e.target.closest("a,button"))menu(false);};$("#modal").addEventListener("close",()=>{pending=null;importSeq++;});window.addEventListener("hashchange",()=>{menu(false);render();window.scrollTo(0,0);});render();
