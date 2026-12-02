@@ -32,6 +32,7 @@ async function rate(db,req,identifier){
 async function setup(env){
   if(!env.PORTAL_OWNER_EMAIL||!env.PORTAL_ACTIVACION_HASH||!env.PORTAL_PEPPER)fail(503,"Configuración de acceso pendiente.");
   await run(env.DB,"INSERT INTO portal_users(id,username,email,name,level,alias,activation) VALUES ('admin','admin',?,'Administrador del Instituto',1,'admin',?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, alias=COALESCE(portal_users.alias,'admin'),activation=excluded.activation,subject=NULL WHERE portal_users.credential IS NULL",env.PORTAL_OWNER_EMAIL,env.PORTAL_ACTIVACION_HASH);
+  await run(env.DB,"UPDATE portal_users SET alias=username WHERE alias IS NULL");
 }
 function publicUser(u){return {id:u.id,username:u.alias||u.username,email:u.email,name:u.name,level:u.level,active:!!u.active,owner:u.id==="admin",version:u.version,linked:!!u.credential};}
 function validProfile(d){

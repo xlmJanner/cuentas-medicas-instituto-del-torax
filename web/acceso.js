@@ -46,6 +46,12 @@ const Access=(()=>{
     const input=document.getElementById("link-equipo");input.value=url.href;
     document.getElementById("copiar").onclick=async()=>{input.select();try{await navigator.clipboard.writeText(url.href);notify("Enlace copiado.");}catch{notify("Selecciona y copia el enlace.");}};
   }
+  const submit=form.querySelector("button");
+  submit.disabled=true;
+  response("/api/estado",{headers:{"Content-Type":"application/json"}})
+    .then(async res=>{if(!res.ok || !(await res.json()).disponible)throw Error();})
+    .catch(()=>{form.querySelector("[role=status]").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";})
+    .finally(()=>{submit.disabled=false;});
   form.onsubmit=async e=>{
     e.preventDefault();const button=form.querySelector("button"),feedback=form.querySelector("[role=status]");feedback.textContent="";button.disabled=true;
     try{
