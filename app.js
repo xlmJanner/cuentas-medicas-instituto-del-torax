@@ -83,7 +83,7 @@ function baseTable() {
     rawRows = E.auditRows(b, rawColumn, rawMode);
     const modes = [["all","Todos los registros"],["duplicate","Valores repetidos"],["missing","Valores vacíos"]];
     body = '<div class="lookup-header"><h3>' + esc(b.name) + '</h3>' +
-      '<div class="actions">' + btn("dedupOpen","Quitar duplicados","filter",view()==="duplicados"?"btn primary":"btn",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left"):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
+      '<div class="actions">' + (view()==="duplicados"?btn("dedupOpen","Quitar duplicados","filter","btn primary",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left"):""):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
       '</div><div class="table-tools"><label class="field">Columna que se revisa<select id="rawColumn">' +
       cols(b, rawColumn) + '</select></label><label class="field">Mostrar<select id="rawMode">' +
       options(modes,rawMode) + '</select></label></div>' +
@@ -165,14 +165,14 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
  if(a.startsWith("detail")){const g=visible[+a.slice(6)];const paired=g.rows.every(r=>r.length===1);modal("Detalle · "+(g.key.join(" / ")||"Sin clave"),'<p class="body-copy">'+esc(E.labels[g.status])+'</p>'+(paired&&cfg.fields.length?table(["Campo","Base 1","Base 2","Verificación"],cfg.fields.map((p,i)=>[bases[0].headers[p.a],bases[0].rows[g.rows[0][0]].v[p.a],bases[1].rows[g.rows[1][0]].v[p.b],E.fieldLabels[g.checks[i]]])):'')+g.rows.map((r,i)=>r.length?'<h3 class="group-title">Base '+(i+1)+' · '+r.length+' registros</h3>'+raw(bases[i],r.slice(0,25).map(n=>bases[i].rows[n]))+(r.length>25?'<p>Vista previa de 25 filas. La exportación incluye todas.</p>':''):'').join(""));return;}
  if(a==="dedupOpen"){
    const side=baseSide,base=bases[side];
-   if(!base||!await Portal.authorize("exportacion")||bases[side]!==base||!["bases","duplicados"].includes(view())||baseSide!==side)return;
+   if(!base||!await Portal.authorize("exportacion")||bases[side]!==base||view()!=="duplicados"||baseSide!==side)return;
    const detect=family=>{const i=base.headers.findIndex(h=>E.family(h)===family);return i<0?"":String(i);};
    dedupPlan={side,base,doc:detect("#0"),type:detect("#6"),extra:"",keep:"first"};
    dedupDialog(dedupPlan);return;
  }
  if(a==="dedupApply"){
    const p=dedupPlan;
-   if(!p||!await Portal.authorize("exportacion")||dedupPlan!==p||!$("#modal").open||bases[p.side]!==p.base||!["bases","duplicados"].includes(view())||baseSide!==p.side)return;
+   if(!p||!await Portal.authorize("exportacion")||dedupPlan!==p||!$("#modal").open||bases[p.side]!==p.base||view()!=="duplicados"||baseSide!==p.side)return;
    try{
      if(p.doc==="")throw Error("Selecciona la columna del documento.");
      const r=deduplicateRecords(p.base,[p.doc,p.type,p.extra].filter(v=>v!=="").map(Number),p.keep==="last");
@@ -185,7 +185,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
  }
  if(a==="dedupUndo"){
    const side=baseSide,base=bases[side],backup=dedupBackups.get(base);
-   if(!backup||!await Portal.authorize("exportacion")||bases[side]!==base||!["bases","duplicados"].includes(view())||baseSide!==side)return;
+   if(!backup||!await Portal.authorize("exportacion")||bases[side]!==base||view()!=="duplicados"||baseSide!==side)return;
    bases[side]=backup;refreshAfterDedup();notify("Limpieza deshecha. Registros restaurados.");return;
  }
  if(a==="clear"){modal("¿Vaciar la sesión?","Se retirarán las dos bases y el resultado actual de esta pestaña.",btn("close","Cancelar","close")+btn("confirmClear","Vaciar sesión","trash","btn danger"));return;}
