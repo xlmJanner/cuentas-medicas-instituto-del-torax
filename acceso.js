@@ -1,0 +1,61 @@
+"use strict";
+const Access=(()=>{
+  const service="https://conciliamed-janner.xlmjanner.chatgpt.site";
+  const address=new URL("./",location.href);
+  let token="",me=null;
+  let activation=new URLSearchParams(location.hash.slice(1)).get("activar");
+  const form=document.querySelector("#ingreso");
+  if(location.hash)history.replaceState(null,"",address.pathname);
+  if(activation){
+    document.querySelector("#title").textContent="Crea tu contraseña";
+    document.querySelector("#identidad").hidden=true;form.elements.username.required=false;
+    form.elements.password.minLength=12;form.elements.password.autocomplete="new-password";
+    document.querySelector("#etiqueta").textContent="Nueva contraseña · mínimo 12 caracteres";
+    document.querySelector("#confirmacion").hidden=false;form.elements.confirm.required=true;
+    document.querySelector("#continuar").textContent="Activar mi acceso";
+  }
+  async function response(path,opts={}){
+    return fetch(service+path,{...opts,cache:"no-store",credentials:"omit",headers:{...opts.headers,...(token?{Authorization:"Bearer "+token}:{})}});
+  }
+  async function call(path,data,method="POST"){
+    const res=await response(path,{method,body:JSON.stringify(data),headers:{"Content-Type":"application/json"}});
+    const payload=await res.json().catch(()=>({error:"El servicio de cuentas no respondió. Inténtalo de nuevo."}));
+    if(!res.ok || payload.error)throw Error(payload.error||"No se pudo completar la operación.");return payload;
+  }
+  async function start(user){
+    const page=await fetch(new URL("panel.html",address));if(!page.ok)throw Error("No se pudo cargar el panel.");
+    const parsed=new DOMParser().parseFromString(await page.text(),"text/html");
+    const body=document.body;
+    body.replaceChildren(...Array.from(parsed.body.childNodes,node=>document.importNode(node,true)));
+    body.className="";body.dataset.user=user.username;body.dataset.level=user.level;
+    const badge=body.querySelector(".account-chip");badge.textContent=user.username+" · Nivel "+user.level;badge.title=user.name;
+    for(const file of ["engine.js","files.js","sesion.js",...(user.level<=4?["cruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"app.js"]){
+      await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
+    }
+    document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{token="";location.replace(address.href);}};
+    document.querySelector("#mi-cuenta").onclick=profile;
+  }
+  function profile(){
+    modal("Mi cuenta",'<form id="perfil"><label class="field">Nombre<input class="input" name="name" required maxlength="80"></label><label class="field">Nombre de usuario<input class="input" name="username" required minlength="3" maxlength="32"></label><label class="field">Correo<input class="input" name="email" type="email" required></label><label class="field">Contraseña actual<input class="input" name="current" type="password" autocomplete="current-password" required></label><label class="field">Nueva contraseña (opcional)<input class="input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label><button class="btn primary">Guardar cambios</button><span role="alert"></span></form>');
+    const f=document.querySelector("#perfil");for(const k of ["name","username","email"])f.elements[k].value=me[k];
+    f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;try{await call("/api/perfil",Object.fromEntries(new FormData(f)),"PATCH");await call("/api/salir",{}).catch(()=>{});location.replace(address.href);}catch(err){f.querySelector('[role=alert]').textContent=err.message;b.disabled=false;}};
+  }
+  function showInvite(code){
+    const url=new URL(address);url.hash=new URLSearchParams({activar:code});
+    modal("Enlace de activación",'<p>Comparte este enlace con la persona que recibirá la cuenta. Puede usarlo una vez durante las próximas 24 horas para elegir su contraseña.</p><label class="field">Enlace personal<input class="input" id="link-equipo" readonly></label><button type="button" class="btn" id="copiar">Copiar enlace</button>');
+    const input=document.getElementById("link-equipo");input.value=url.href;
+    document.getElementById("copiar").onclick=async()=>{input.select();try{await navigator.clipboard.writeText(url.href);notify("Enlace copiado.");}catch{notify("Selecciona y copia el enlace.");}};
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault();const button=form.querySelector("button"),feedback=form.querySelector("[role=status]");feedback.textContent="";button.disabled=true;
+    try{
+      if(activation){
+        if(form.elements.password.value!==form.elements.confirm.value)throw Error("Las contraseñas no coinciden.");
+        await call("/api/activar",{code:activation,password:form.elements.password.value});activation=null;
+        form.reset();document.querySelector("#title").textContent="Iniciar sesión";document.querySelector("#identidad").hidden=false;form.elements.username.required=true;
+        document.querySelector("#confirmacion").hidden=true;form.elements.confirm.required=false;form.elements.password.minLength=0;form.elements.password.autocomplete="current-password";document.querySelector("#etiqueta").textContent="Contraseña";button.textContent="Entrar";feedback.textContent="Contraseña guardada. Ya puedes entrar.";form.elements.username.focus();
+      }else{const d=await call("/api/login",{username:form.elements.username.value,password:form.elements.password.value});token=d.token;me=d.user;form.reset();await start(me);}
+    }catch(error){feedback.textContent=error.message==="Failed to fetch"?"No se pudo conectar con el servicio de cuentas.":error.message;}finally{button.disabled=false;}
+  };
+  return {response,showInvite};
+})();
