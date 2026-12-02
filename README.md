@@ -2,6 +2,8 @@
 
 Portal web del contrato con EPS SURA. El formulario y el panel se sirven en GitHub Pages. Cada persona ingresa con su usuario o correo y una contraseña propia.
 
+Al marcar **Recordar este dispositivo**, puedes volver a ingresar con un clic mientras la sesión de ocho horas siga vigente. **Salir** borra el acceso recordado.
+
 La cuenta principal define su contraseña mediante un enlace privado de activación. En **Mi cuenta** puede cambiar su nombre, nombre de usuario, correo y contraseña. Al crear un compañero en **Usuarios y permisos**, se genera un enlace personal de un solo uso válido durante 24 horas. El administrador puede generar uno nuevo desde **Editar**. Cada consulta de autorización se verifica en el servicio de cuentas.
 
 | Nivel | Funciones |
