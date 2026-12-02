@@ -51,8 +51,8 @@ const Access=(()=>{
     const body=document.body;
     body.replaceChildren(...Array.from(parsed.body.childNodes,node=>document.importNode(node,true)));
     body.className="";body.dataset.user=user.username;body.dataset.level=user.level;
-    body.querySelector("#usuario-menu").textContent=user.username;
-    const badge=body.querySelector(".account-chip");badge.textContent=user.username+" · Nivel "+user.level;badge.title=user.name;
+    body.querySelector("#usuario-menu").textContent=user.name;
+    const badge=body.querySelector(".account-chip");badge.textContent=user.name+" · Nivel "+user.level;badge.title=user.name;
     for(const file of ["engine.js","files.js","sesion.js",...(user.level<=4?["cruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"app.js"]){
       await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
     }
