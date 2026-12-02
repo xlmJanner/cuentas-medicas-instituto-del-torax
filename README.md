@@ -1,15 +1,5 @@
 # Cuentas Médicas - Instituto del Tórax
 
-Aplicación para consultar pacientes, cruzar bases de cuentas médicas y revisar diferencias entre documentos, facturas, importes y fechas. Permite exportar resultados y registros originales a Excel o CSV según la operación.
+Entrada del portal del Instituto del Tórax para el contrato con EPS SURA. Abre el vínculo completo de tu equipo e inicia sesión con el correo que registró el administrador. Los archivos médicos se procesan en tu dispositivo.
 
-## Entrar a la aplicación
-
-Abre el vínculo completo de invitación que te compartió el equipo. La dirección base de GitHub Pages muestra la pantalla de acceso. La invitación se puede reenviar y se distribuye por separado.
-
-Cada persona carga sus archivos en su propio navegador. Los registros de pacientes permanecen en la memoria de esa pestaña. Al cerrarla o recargarla termina la sesión.
-
-## Código y versiones
-
-La rama `main` contiene el HTML que sirve GitHub Pages. En la rama `fuentes` están el código editable, las instrucciones de compilación, las pruebas y la edición anterior.
-
-[Código fuente de la aplicación](https://github.com/xlmJanner/cuentas-medicas-instituto-del-torax/tree/fuentes)
+La rama [fuentes](https://github.com/xlmJanner/cuentas-medicas-instituto-del-torax/tree/fuentes) contiene el código del portal, las pruebas y la descripción de los cinco niveles de permiso. La invitación, los correos del equipo y las credenciales se mantienen fuera del repositorio.
