@@ -26,8 +26,20 @@ function view() {
   if(requested==="multicruce" && Portal.canCross)return "multicruce";
   if(requested==="bases" && Portal.canCross)return "bases";
   if(requested==="duplicados" && Portal.canExport)return "duplicados";
-  return Portal.start;
+  if(requested==="cruce"&&Portal.canCross)return "cruce";
+  if(typeof Workspace!=="undefined"&&Workspace.allowed(requested))return requested;
+  return typeof Workspace!=="undefined"?"inicio":Portal.start;
 }
+const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
+const navSection=(label,items)=>items.length?'<div class="nav-label nav-group">'+label+'</div><nav aria-label="'+label+'">'+items.map(i=>navItem(...i)).join("")+'</nav>':"";
+const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"],["multicruce","Cruce múltiple","layers"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"],["validacion","Validación de bases","check"]]:[])];
+const managementNav=Portal.canCross?[["facturacion","Facturación","file"],["radicacion","Radicación","upload"],["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["autorizaciones","Autorizaciones","shield"],["indicadores","Indicadores","grid"]]:[];
+const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"],["configuracion","Configuración","settings"]]:[])];
+if(typeof Workspace!=="undefined"){
+const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
+sc.insertAdjacentHTML("afterbegin",'<nav aria-label="Inicio">'+navItem("inicio","Inicio","grid")+'</nav>'+navSection("Espacio de trabajo",workNav)+navSection("Gestión de cuentas médicas",managementNav)+navSection("Administración",adminNav));
+$(".brand").href="#inicio";
+}else{
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
 document.querySelector('[data-nav="cruce"]').hidden=!Portal.canCross;
 document.querySelector('[data-nav="bases"]').hidden=!Portal.canCross;
@@ -36,8 +48,9 @@ if(Portal.canExport){
   document.querySelector('[data-nav="bases"]').insertAdjacentHTML("afterend",'<a class="nav-link" href="#duplicados" data-nav="duplicados">'+ic("filter")+'Quitar duplicados</a>');
 }
 $(".brand").href=navHash(Portal.start);
+}
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={multicruce:"Cruce múltiple",cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={...(typeof Workspace!=="undefined"?Workspace.sections:{}),multicruce:"Cruce múltiple",cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|lookExport[01]|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
@@ -57,6 +70,7 @@ function art(){return '<div class="hero-art" aria-hidden="true"><div class="art-
 function cards(){return '<div class="base-cards">'+bases.map((b,i)=>'<article class="base-card side-'+(i?"b":"a")+'" data-drop="'+i+'"><div class="base-main"><span class="file-mark">'+ic("sheet")+'</span><div class="base-text"><div class="base-kicker">Base '+(i+1)+'</div><div class="base-name">'+esc(b?.name||"Seleccionar archivo")+'</div><div class="base-meta">'+(b?b.rows.length.toLocaleString("es-CO")+' registros · '+b.headers.length+' columnas':"Excel, CSV o texto delimitado")+'</div></div></div><div class="base-foot">'+btn("upload"+i,b?"Cambiar archivo":"Cargar archivo","upload","base-act")+btn("preview"+i,"Vista previa","eye","base-act secondary",!b)+'</div></article>').join("")+'</div>';}
 function render(){
  const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(titles[v])+'</h1><p>Gestión de cuentas médicas · EPS SURA</p></div></section><div id="work"></div>';Workspace.render($("#work"),v);return;}
  const desc={multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
@@ -163,7 +177,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
  if(a.startsWith("remove-")){const [,k,i]=a.split("-");draft[k].splice(+i,1);config();return;}
  if(a==="apply"){try{E.checkConfig(bases,draft);cfg=draft;$("#modal").close();run();}catch(e){$("#cfgerror").textContent=e.message;}return;}
  if(a==="run"){run();return;}
- if(a==="import"){try{const p=pending;const base=E.makeBase(p.matrix,p.name,+$("#headerrow").value,p.book.sheets[p.index]||"");if(sample())bases=[null,null];bases[p.s]=base;reset();$("#modal").close();render();notify("Base "+(p.s+1)+" cargada.");}catch(e){importDialog(e.message);}return;}
+ if(a==="import"){try{const p=pending;const base=E.makeBase(p.matrix,p.name,+$("#headerrow").value,p.book.sheets[p.index]||"");if(sample())bases=[null,null];bases[p.s]=base;reset();$("#modal").close();render();if(typeof Workspace!=="undefined")Workspace.record("Carga de base",base.rows.length);notify("Base "+(p.s+1)+" cargada.");}catch(e){importDialog(e.message);}return;}
  if(a.startsWith("filter-")){const k=a.slice(7);filter=filter===k?"all":k;page=0;render();return;}
  if(a.startsWith("detail")){const g=visible[+a.slice(6)];const paired=g.rows.every(r=>r.length===1);modal("Detalle · "+(g.key.join(" / ")||"Sin clave"),'<p class="body-copy">'+esc(E.labels[g.status])+'</p>'+(paired&&cfg.fields.length?table(["Campo","Base 1","Base 2","Verificación"],cfg.fields.map((p,i)=>[bases[0].headers[p.a],bases[0].rows[g.rows[0][0]].v[p.a],bases[1].rows[g.rows[1][0]].v[p.b],E.fieldLabels[g.checks[i]]])):'')+g.rows.map((r,i)=>r.length?'<h3 class="group-title">Base '+(i+1)+' · '+r.length+' registros</h3>'+raw(bases[i],r.slice(0,25).map(n=>bases[i].rows[n]))+(r.length>25?'<p>Vista previa de 25 filas. La exportación incluye todas.</p>':''):'').join(""));return;}
  if(a==="dedupOpen"){
@@ -182,14 +196,14 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
      if(!r.removed.length)return;
      const clean={...p.base,rows:r.kept};
      dedupBackups.set(clean,p.base);bases[p.side]=clean;dedupPlan=null;$("#modal").close();refreshAfterDedup();
-     notify(r.removed.length+" filas duplicadas retiradas. "+r.kept.length+" registros conservados.");
+     if(typeof Workspace!=="undefined")Workspace.record("Quitar duplicados",r.removed.length);notify(r.removed.length+" filas duplicadas retiradas. "+r.kept.length+" registros conservados.");
    }catch(e){notify(e.message);}
    return;
  }
  if(a==="dedupUndo"){
    const side=baseSide,base=bases[side],backup=dedupBackups.get(base);
    if(!backup||!await Portal.authorize("exportacion")||bases[side]!==base||view()!=="duplicados"||baseSide!==side)return;
-   bases[side]=backup;refreshAfterDedup();notify("Limpieza deshecha. Registros restaurados.");return;
+   bases[side]=backup;refreshAfterDedup();if(typeof Workspace!=="undefined")Workspace.record("Deshacer duplicados");notify("Limpieza deshecha. Registros restaurados.");return;
  }
  if(a==="clear"){modal("¿Vaciar la sesión?","Se retirarán las dos bases y el resultado actual de esta pestaña.",btn("close","Cancelar","close")+btn("confirmClear","Vaciar sesión","trash","btn danger"));return;}
  if(a==="confirmClear"){bases=[null,null];reset();$("#modal").close();render();return;}
