@@ -1,1 +1,86 @@
-<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#003da5"><link rel="icon" href="./marca.svg"><link rel="stylesheet" href="./style.css?v=20261204-3"><title>Cuentas Médicas - Instituto del Tórax</title><script defer src="./dispositivo.js?v=20261204-3"></script><script defer src="./visibilidad.js?v=20261204-3"></script><script defer src="./acceso-menu.js?v=20261204-3"></script></head><body class="login-page"><header class="login-header"><img src="./marca.svg" alt="" width="38" height="38"><div><strong>Cuentas Médicas</strong><small>Instituto del Tórax</small></div></header><main class="login-main"><section class="login-card"><div class="login-band"><span>Contrato EPS SURA</span><div class="login-lines" aria-hidden="true"></div></div><div class="login-body"><h1 id="title">Iniciar sesión</h1><form id="ingreso"><label class="field" id="identidad">Usuario o correo<input class="input" name="username" autocomplete="username" required></label><label class="field"><span id="etiqueta">Contraseña</span><input class="input" type="password" name="password" autocomplete="current-password" maxlength="128" required></label><label id="confirmacion" class="field" hidden>Confirmar contraseña<input class="input" type="password" name="confirm" autocomplete="new-password"></label><label id="recordar" class="checkrow"><input type="checkbox" name="recordar">Recordar este dispositivo</label><button type="submit" class="login-action" id="continuar">Entrar</button><button type="button" id="otra-cuenta" class="btn" hidden>Usar otra cuenta</button><span role="status" id="mensaje"></span></form></div></section></main></body></html>
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#bfd6f7">
+<link rel="icon" href="./marca.svg">
+<link rel="stylesheet" href="./style.css?v=20261204-3">
+<title>Cuentas Médicas - Instituto del Tórax</title>
+<style>
+body.login-page{margin:0;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 48% 34%,#e0ecff 0%,#c5dbfa 48%,#aecbf5 100%);color:#1d2c43}
+.login-page .login-main{position:relative;isolation:isolate;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:32px 20px;overflow:hidden}
+.login-page .login-main::before,.login-page .login-main::after{content:"";position:absolute;z-index:-1;pointer-events:none;border-radius:50%}
+.login-page .login-main::before{width:clamp(340px,45vw,820px);height:clamp(340px,45vw,820px);left:-25%;top:-12%;border:2px solid #ffffff35;background:#ffffff0a}
+.login-page .login-main::after{width:clamp(520px,74vw,1220px);height:clamp(520px,74vw,1220px);right:-26%;bottom:-100%;bottom:calc(-1 * clamp(280px,40vw,650px));background:#86b4f13d;box-shadow:0 0 0 1px #ffffff20}
+.login-page .login-decoration{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
+.login-page .login-decoration::before{content:"";position:absolute;width:120px;height:250px;left:5%;top:19%;background:radial-gradient(circle,#ffffff80 2.6px,transparent 3.5px) 0 0/29px 29px}
+.login-page .login-decoration::after{content:"";position:absolute;width:390px;height:390px;left:-160px;bottom:-285px;border-radius:50%;background:#87b6f142;box-shadow:0 0 0 2px #ffffff24}
+.login-page .login-card{position:relative;width:min(100%,360px);border:1px solid #ffffffb3;border-radius:21px;background:#fff;box-shadow:0 20px 40px #27476f26,0 4px 12px #27476f0b;overflow:visible;padding:0}
+.login-page .login-body{padding:40px 33px 32px}
+.login-page .login-brand{text-align:center;color:#174b87}
+.login-page .login-brand img{display:block;width:42px;height:42px;margin:0 auto 8px}
+.login-page .login-brand strong{display:block;font-size:1.18rem;letter-spacing:-.035em;line-height:1.2;font-weight:760}
+.login-page .login-heading{text-align:center;margin-top:24px}
+.login-page .login-heading strong{display:block;font-size:1.16rem;line-height:1.35;font-weight:750;color:#1f2937}
+.login-page .login-heading small{display:block;margin-top:4px;color:#426b9d;font-size:.65rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase}
+.login-page .login-body h1{display:flex;align-items:center;gap:10px;margin:28px 0 0;font-size:.68rem;line-height:1.45;font-weight:700;letter-spacing:.11em;text-transform:uppercase;text-align:center;color:#53677e}
+.login-page .login-body h1::before,.login-page .login-body h1::after{content:"";height:1px;background:#e5eaf1;flex:1}
+.login-page #ingreso{gap:13px;margin-top:20px}
+.login-page #ingreso .field{font-size:.76rem;font-weight:600;color:#334155;gap:6px}
+.login-page .login-label{display:flex;gap:6px;align-items:center}
+.login-page .login-label svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.login-page #ingreso .input{min-height:44px;border:1px solid #dce2eb;border-radius:10px;background:#fff;color:#1d2c43;font-size:.83rem;font-weight:400;padding:10px 12px;width:100%;box-shadow:0 1px 3px #243e5b05}
+.login-page #ingreso .input::placeholder{color:#65758b}
+.login-page #ingreso .input:focus{outline:2px solid #668dbf;outline-offset:1px}
+.login-page #ingreso .password-control .input{padding-right:42px}
+.login-page #ingreso .password-caption+.password-control{margin-top:-8px}
+.login-page #ingreso .eye-control{color:#5c7089}
+.login-page #ingreso .eye-control svg{width:17px;height:17px}
+.login-page #ingreso .checkrow{font-size:.76rem;color:#475569;gap:7px}
+.login-page #ingreso .checkrow input{accent-color:#416795}
+.login-page #ingreso .login-recovery{text-align:right;color:#355f96;font-size:.76rem}
+.login-page #ingreso .login-recovery summary{cursor:pointer;list-style:none;font-weight:600}
+.login-page #ingreso .login-recovery summary::-webkit-details-marker{display:none}
+.login-page #ingreso .login-recovery p{font-size:.76rem;line-height:1.5;text-align:left;background:#eef4fc;border-radius:8px;padding:9px;margin:8px 0 0;color:#344e70}
+.login-page #ingreso:has(#identidad[hidden]) .login-recovery{display:none}
+.login-page #ingreso .login-action{min-height:45px;margin-top:4px;border-radius:11px;width:100%;color:white;background:linear-gradient(105deg,#5379aa,#4b6388);box-shadow:0 7px 15px #36588225;font-size:.86rem;font-weight:650;gap:7px}
+.login-page #ingreso .login-action::before{content:"";display:inline-block;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 4h5v16h-5M3 12h12m-4-4 4 4-4 4'/%3E%3C/svg%3E") center/contain no-repeat}
+.login-page #ingreso .login-action:hover{background:linear-gradient(105deg,#456a99,#3b5277)}
+.login-page #ingreso .login-action:disabled{opacity:.65;cursor:wait}
+.login-page #ingreso [role=status]{font-size:.78rem;line-height:1.45;color:#8c3424;overflow-wrap:anywhere}
+.login-page .login-footer{text-align:center;margin-top:33px;font-size:.65rem;color:#64748b;line-height:1.5}
+.login-page [hidden]{display:none!important}
+.login-page :focus-visible{outline:2px solid #527eaf;outline-offset:3px}
+@media(max-width:420px){.login-page .login-main{padding:20px 14px}.login-page .login-body{padding:30px 24px 25px}.login-page .login-decoration::before{opacity:.4}.login-page .login-footer{margin-top:25px}}
+</style>
+<script defer src="./dispositivo.js?v=20261204-3"></script>
+<script defer src="./visibilidad.js?v=20261204-3"></script>
+<script defer src="./acceso-menu.js?v=20261204-3"></script>
+</head>
+<body class="login-page">
+<main class="login-main">
+<div class="login-decoration" aria-hidden="true"></div>
+<section class="login-card" aria-labelledby="title">
+<div class="login-body">
+<div class="login-brand"><img src="./marca.svg" width="42" height="42" alt=""><strong>Instituto del Tórax</strong></div>
+<div class="login-heading"><strong>Cuentas Médicas</strong><small>Panel administrativo · EPS SURA</small></div>
+<h1 id="title">Iniciar sesión</h1>
+<form id="ingreso">
+<label class="field" id="identidad"><span class="login-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Usuario o correo</span><input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ingrese su usuario o correo" required></label>
+<label class="field"><span class="login-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="etiqueta">Contraseña</span></span><input class="input" type="password" name="password" autocomplete="current-password" maxlength="128" placeholder="Ingrese su contraseña" required></label>
+<label id="confirmacion" class="field" hidden>Confirmar contraseña<input class="input" type="password" name="confirm" autocomplete="new-password" maxlength="128" placeholder="Repita su contraseña"></label>
+<label id="recordar" class="checkrow"><input type="checkbox" name="recordar">Recordar este dispositivo</label>
+<details class="login-recovery"><summary>¿Olvidaste tu contraseña?</summary><p>Solicita al administrador autorizado de Cuentas Médicas un nuevo enlace personal para definir tu contraseña. Si eres el administrador principal, solicita asistencia al responsable técnico del portal.</p></details>
+<button type="submit" class="login-action" id="continuar">Ingresar</button>
+<button type="button" id="otra-cuenta" class="btn" hidden>Usar otra cuenta</button>
+<span role="status" id="mensaje" aria-live="polite"></span>
+</form>
+<footer class="login-footer">© 2026 Instituto del Tórax · Cuentas Médicas</footer>
+</div>
+</section>
+</main>
+</body>
+</html>
