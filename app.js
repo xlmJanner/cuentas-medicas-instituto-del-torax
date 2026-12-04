@@ -23,6 +23,7 @@ function view() {
   const requested=location.hash.slice(1);
   if(requested==="usuarios" && Portal.canManage)return "usuarios";
   if(requested==="consulta")return "consulta";
+  if(requested==="multicruce" && Portal.canCross)return "multicruce";
   if(requested==="bases" && Portal.canCross)return "bases";
   if(requested==="duplicados" && Portal.canExport)return "duplicados";
   return Portal.start;
@@ -30,12 +31,13 @@ function view() {
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
 document.querySelector('[data-nav="cruce"]').hidden=!Portal.canCross;
 document.querySelector('[data-nav="bases"]').hidden=!Portal.canCross;
+if(Portal.canCross)document.querySelector('[data-nav="cruce"]').insertAdjacentHTML("afterend",'<a class="nav-link" href="#multicruce" data-nav="multicruce">'+ic("layers")+'Cruce múltiple</a>');
 if(Portal.canExport){
   document.querySelector('[data-nav="bases"]').insertAdjacentHTML("afterend",'<a class="nav-link" href="#duplicados" data-nav="duplicados">'+ic("filter")+'Quitar duplicados</a>');
 }
 $(".brand").href=navHash(Portal.start);
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={multicruce:"Cruce múltiple",cruce:"Cruce de bases",consulta:"Consulta de pacientes",bases:"Bases cargadas",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|lookExport[01]|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
@@ -55,9 +57,10 @@ function art(){return '<div class="hero-art" aria-hidden="true"><div class="art-
 function cards(){return '<div class="base-cards">'+bases.map((b,i)=>'<article class="base-card side-'+(i?"b":"a")+'" data-drop="'+i+'"><div class="base-main"><span class="file-mark">'+ic("sheet")+'</span><div class="base-text"><div class="base-kicker">Base '+(i+1)+'</div><div class="base-name">'+esc(b?.name||"Seleccionar archivo")+'</div><div class="base-meta">'+(b?b.rows.length.toLocaleString("es-CO")+' registros · '+b.headers.length+' columnas':"Excel, CSV o texto delimitado")+'</div></div></div><div class="base-foot">'+btn("upload"+i,b?"Cambiar archivo":"Cargar archivo","upload","base-act")+btn("preview"+i,"Vista previa","eye","base-act secondary",!b)+'</div></article>').join("")+'</div>';}
 function render(){
  const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
- const desc={cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
- $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
+ const desc={multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
+ $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
+ if(v==="multicruce"){Multi.render($("#work"));return;}
  if(v==="consulta"){lookupForm();if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
  if(v==="bases"||v==="duplicados"){if(v==="duplicados")$("#work").insertAdjacentHTML("beforeend",'<div class="note">'+ic("info")+'Selecciona o carga una base y pulsa Quitar duplicados. Puedes conservar el primer o último registro, deshacer la limpieza y exportar el resultado.</div>');baseTable();return;}
