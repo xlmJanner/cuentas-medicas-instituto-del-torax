@@ -39,16 +39,25 @@ const Multi=(()=>{
  const invalidate=()=>{result=null;page=0;revision++;};
  function render(root){
   active=root;
-  root.innerHTML='<section class="section panel form-card"><h2>Archivos del cruce múltiple</h2><p class="body-copy">Carga de 2 a 8 bases independientes. Selecciona la hoja, los encabezados y las columnas de identificación. Los archivos se procesan localmente y no se guardan al recargar.</p><div id="multi-files"></div><div id="multi-slots"></div><div class="actions"><button type="button" class="btn" id="multi-add">Añadir base</button><button type="button" class="btn" id="multi-clear">Vaciar cruce</button></div><div class="form-grid">'+mode.map((v,j)=>'<label class="field">Comparación del campo '+(j+1)+'<select data-m-mode="'+j+'">'+options(Object.entries(E.modeLabels),v)+'</select></label>').join("")+'</div><div class="actions"><button type="button" class="btn primary" id="multi-run">Ejecutar cruce múltiple</button></div><p id="multi-msg" role="status"></p></section><section class="section" id="multi-result"></section>';
+  root.innerHTML='<section class="section panel form-card"><h2>Archivos del cruce múltiple</h2><p class="body-copy">Carga de 2 a 8 bases independientes. Selecciona la hoja, los encabezados y las columnas de identificación. Los archivos se procesan localmente y no se guardan al recargar.</p>'+uploadZone("multi-upload","Seleccionar archivos",true)+'<div id="multi-files"></div><div id="multi-slots"></div><div class="actions"><button type="button" class="btn" id="multi-add">Añadir base</button><button type="button" class="btn" id="multi-clear">Vaciar cruce</button></div><div class="form-grid">'+mode.map((v,j)=>'<label class="field">Comparación del campo '+(j+1)+'<select data-m-mode="'+j+'">'+options(Object.entries(E.modeLabels),v)+'</select></label>').join("")+'</div><div class="actions"><button type="button" class="btn primary" id="multi-run">Ejecutar cruce múltiple</button></div><p id="multi-msg" role="status"></p></section><section class="section" id="multi-result"></section>';
   const get=id=>root.querySelector("#"+id), list=get("multi-slots");
+  async function loadSlot(next,file){try{next.book=await F.openFile(file);next.sheet=0;next.header=1;next.sep="";}catch(e){next.error=e.message;}finally{next.loading=false;}}
+  get("multi-upload").onchange=async e=>{
+   const files=Array.from(e.target.files);if(!files.length)return;
+   const available=8-slots.filter(s=>s.name).length;
+   if(files.length>available){notify("Solo puedes cargar hasta ocho bases. Retira alguna antes de continuar.");return;}
+   invalidate();const jobs=[];
+   for(const file of files){let i=slots.findIndex(s=>!s.name);if(i<0)i=slots.length;const next={name:file.name,loading:true,loadedAt:Date.now()};slots[i]=next;jobs.push([next,file]);}
+   render(root);for(const [next,file] of jobs){await loadSlot(next,file);if(active===root&&root.isConnected)render(root);}
+  };
   get("multi-files").innerHTML='<div class="upload-panel panel"><div class="section-heading"><h2>Archivos cargados</h2><small>'+slots.filter(s=>s.book).length+' de 8 posibles</small></div><div class="tbl-wrap upload-table"><table class="tbl"><thead><tr><th>Base</th><th>Archivo</th><th>Fecha de carga</th><th>Registros</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+slots.map((s,i)=>'<tr><td>Base '+(i+1)+'</td><td class="file-name-cell"><strong>'+esc(s.name||"Sin archivo")+'</strong></td><td>'+fileDate(s.loadedAt)+'</td><td>'+(s.base?s.base.rows.length.toLocaleString("es-CO"):"—")+'</td><td>'+fileBadge(s.error?"Error":s.loading?"Leyendo":s.base?"Preparado":s.book?"Pendiente":"Sin archivo",!!s.base)+'</td><td><button type="button" class="icon-btn" data-m-go="'+i+'" title="Configurar archivo" aria-label="Configurar archivo">'+ic("settings")+'</button></td></tr>').join("")+'</tbody></table></div></div>';
   for(const button of get("multi-files").querySelectorAll("[data-m-go]"))button.onclick=()=>root.querySelector("#multi-slot-"+button.dataset.mGo)?.scrollIntoView({behavior:"smooth",block:"start"});
   slots.forEach((slot,i)=>{
-   const card=document.createElement("section");card.className="section panel inset";card.id="multi-slot-"+i;card.innerHTML='<div class="section-heading"><h3>Base '+(i+1)+'</h3><button type="button" class="btn" data-m-remove>Retirar</button></div>'+uploadZone("multi-file-"+i,slot.name?"Cambiar archivo de base "+(i+1):"Seleccionar archivo de base "+(i+1),false,"data-m-file")+'<p class="body-copy">'+esc(slot.name||"Sin archivo")+'</p>';
+   const card=document.createElement("section");card.className="section panel inset";card.id="multi-slot-"+i;card.innerHTML='<div class="section-heading"><h3>Base '+(i+1)+'</h3><button type="button" class="btn" data-m-remove>Retirar</button></div>'+'<label class="file-replace">'+ic("upload")+' '+esc(slot.name?"Cambiar archivo":"Seleccionar archivo")+'<input class="upload-native" type="file" accept=".xlsx,.csv,.tsv,.txt" data-m-file aria-label="Seleccionar archivo de esta base"></label>'+'<p class="body-copy">'+esc(slot.name||"Sin archivo")+'</p>';
    list.append(card);
    const q=s=>card.querySelector(s);
-   q("[data-m-remove]").disabled=slots.length<=2;
-   q("[data-m-remove]").onclick=()=>{slots.splice(i,1);invalidate();render(root);};
+   q("[data-m-remove]").disabled=!slot.name&&slots.length<=2;
+   q("[data-m-remove]").onclick=()=>{if(slot.name&&!confirm("¿Retirar este archivo?"))return;if(slots.length<=2)slots[i]={};else slots.splice(i,1);invalidate();render(root);};
    q("[data-m-file]").onchange=async ev=>{
     const file=ev.target.files[0];if(!file)return;
     invalidate();const next={name:file.name,loading:true,loadedAt:Date.now()};slots[i]=next;render(root);
