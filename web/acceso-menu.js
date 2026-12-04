@@ -5,7 +5,7 @@ const Access=(()=>{
   let token="",me=null;
   let activation=new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261204-3";
+  const sessionKey="torax-session-v3", version="20261204-4";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -57,12 +57,13 @@ const Access=(()=>{
     body.replaceChildren(...Array.from(parsed.body.childNodes,node=>document.importNode(node,true)));
     body.className="";body.dataset.user=user.username;body.dataset.level=user.level;
     body.querySelector("#usuario-menu").textContent=user.name;
-    const badge=body.querySelector(".account-chip");badge.textContent=user.name+" · Nivel "+user.level;badge.title=user.name;
-    for(const file of ["engine.js","files.js","sesion.js",...(user.level<=4?["cruce.js","multicruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"app.js"]){
+    body.querySelector(".account-chip")?.remove();
+    for(const file of ["engine.js","files.js","sesion.js",...(user.level<=4?["cruce.js","multicruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"workspace.js","app.js"]){
       await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
     }
     document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");token="";location.replace(address.href);}};
     document.querySelector("#mi-cuenta").onclick=profile;
+    Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
   }
   function profile(){
     modal("Mi cuenta",'<form id="perfil"><label class="field">Nombre<input class="input" name="name" required maxlength="80"></label><label class="field">Nombre de usuario<input class="input" name="username" required minlength="3" maxlength="32"></label><label class="field">Correo<input class="input" name="email" type="email" required></label><label class="field">Contraseña actual<input class="input" name="current" type="password" autocomplete="current-password" required></label><label class="field">Nueva contraseña (opcional)<input class="input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label><button class="btn primary">Guardar cambios</button><span role="alert"></span></form>');
