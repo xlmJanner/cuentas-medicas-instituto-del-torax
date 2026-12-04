@@ -66,3 +66,5 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 .upload-settings{display:flex;align-items:center;gap:8px;min-width:210px}.upload-settings .field{min-width:90px;margin:0!important}.upload-settings .field input{width:85px}
 #ws-books,#multi-files{margin-top:18px}#multi-slots .upload-zone{min-height:145px}#multi-slots .inset{scroll-margin-top:12px}
 @media(max-width:650px){.upload-panel{padding:12px;margin-bottom:12px}.upload-zone{min-height:155px;padding:17px 10px}.upload-table .tbl td,.upload-table .tbl th{padding:11px 10px}.file-name-cell strong{max-width:180px}}
+
+.file-replace{position:relative;display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;color:var(--primary);font-size:.86rem;font-weight:600;cursor:pointer;margin:5px 0 10px;overflow:hidden}.file-replace:focus-within,.file-replace:hover{background:var(--pale);outline:2px solid #84b3e4;outline-offset:1px}
