@@ -4,7 +4,8 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
   const byKey=new Map(), groups=[];
   for(let s=0;s<sources.length;s++){
     const {base,key,extra,field}=sources[s];
-    const fields=[field,...(sources[s].more||[])].filter(x=>x!==null&&x!==undefined), firstFields=[sources[0].field,...(sources[0].more||[])].filter(x=>x!==null&&x!==undefined);
+    const allFields=[field,...(sources[s].more||[])], fields=allFields.filter(x=>x!==null&&x!==undefined), firstFields=[sources[0].field,...(sources[0].more||[])].filter(x=>x!==null&&x!==undefined);
+    if(allFields.slice(0,fields.length).some(x=>x===null||x===undefined))throw Error("Selecciona los campos en orden, sin dejar campos intermedios vacíos.");
     if(fields.length!==firstFields.length||new Set(fields).size!==fields.length||fields.some(x=>!Number.isInteger(x)||x<0||x>=base?.headers.length))throw Error("Selecciona el mismo número de campos distintos en todas las bases.");
     if(!base||!Number.isInteger(key)||key<0||key>=base.headers.length)throw Error("Selecciona una clave válida en cada base.");
     if(extra!==null&&(!Number.isInteger(extra)||extra<0||extra>=base.headers.length||extra===key))throw Error("Selecciona una segunda clave diferente.");
@@ -34,11 +35,11 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
 };
 if(typeof module!=="undefined"&&module.exports)module.exports=reconcileMany;
 const Multi=(()=>{
- let slots=[{},{},{}], result=null, active=null, page=0, mode="exact", filter="all", search="", revision=0;
+ let slots=[{},{}], result=null, active=null, page=0, mode=["exact","exact","exact","exact","exact"], filter="all", search="", revision=0;
  const invalidate=()=>{result=null;page=0;revision++;};
  function render(root){
   active=root;
-  root.innerHTML='<section class="section panel form-card"><h2>Archivos del cruce múltiple</h2><p class="body-copy">Carga de 2 a 8 bases independientes. Selecciona la hoja, los encabezados y las columnas de identificación. Los archivos se procesan localmente y no se guardan al recargar.</p><div id="multi-slots"></div><div class="actions"><button type="button" class="btn" id="multi-add">Añadir base</button><button type="button" class="btn" id="multi-clear">Vaciar cruce</button></div><label class="field">Tipo de comparación de valores<select id="multi-mode">'+options(Object.entries(E.modeLabels),mode)+'</select></label><div class="actions"><button type="button" class="btn primary" id="multi-run">Ejecutar cruce múltiple</button></div><p id="multi-msg" role="status"></p></section><section class="section" id="multi-result"></section>';
+  root.innerHTML='<section class="section panel form-card"><h2>Archivos del cruce múltiple</h2><p class="body-copy">Carga de 2 a 8 bases independientes. Selecciona la hoja, los encabezados y las columnas de identificación. Los archivos se procesan localmente y no se guardan al recargar.</p><div id="multi-slots"></div><div class="actions"><button type="button" class="btn" id="multi-add">Añadir base</button><button type="button" class="btn" id="multi-clear">Vaciar cruce</button></div><div class="form-grid">'+mode.map((v,j)=>'<label class="field">Comparación del campo '+(j+1)+'<select data-m-mode="'+j+'">'+options(Object.entries(E.modeLabels),v)+'</select></label>').join("")+'</div><div class="actions"><button type="button" class="btn primary" id="multi-run">Ejecutar cruce múltiple</button></div><p id="multi-msg" role="status"></p></section><section class="section" id="multi-result"></section>';
   const get=id=>root.querySelector("#"+id), list=get("multi-slots");
   slots.forEach((slot,i)=>{
    const card=document.createElement("section");card.className="section panel inset";card.innerHTML='<div class="section-heading"><h3>Base '+(i+1)+'</h3><button type="button" class="btn" data-m-remove>Retirar</button></div><label class="field">Archivo<input type="file" accept=".xlsx,.csv,.tsv,.txt" class="input" data-m-file></label><p class="body-copy">'+esc(slot.name||"Sin archivo")+'</p>';
@@ -70,9 +71,9 @@ const Multi=(()=>{
   });
   get("multi-add").disabled=slots.length>=8;
   get("multi-add").onclick=()=>{slots.push({});invalidate();render(root);};
-  get("multi-clear").onclick=()=>{slots=[{},{},{}];invalidate();render(root);};
-  get("multi-mode").onchange=e=>{mode=e.target.value;invalidate();draw(root);};
-  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{result=reconcileMany(slots,mode,E.compare);Workspace.record("Cruce múltiple",result.length);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
+  get("multi-clear").onclick=()=>{slots=[{},{}];invalidate();render(root);};
+  for(const sel of root.querySelectorAll("[data-m-mode]"))sel.onchange=e=>{mode[Number(sel.dataset.mMode)]=e.target.value;invalidate();draw(root);};
+  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{result=reconcileMany(slots,mode,E.compare);if(typeof Workspace!=="undefined")Workspace.record("Cruce múltiple",result.length);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
   draw(root);
  }
  function draw(root){
