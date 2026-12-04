@@ -4,10 +4,12 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
   const byKey=new Map(), groups=[];
   for(let s=0;s<sources.length;s++){
     const {base,key,extra,field}=sources[s];
+    const fields=[field,...(sources[s].more||[])].filter(x=>x!==null&&x!==undefined), firstFields=[sources[0].field,...(sources[0].more||[])].filter(x=>x!==null&&x!==undefined);
+    if(fields.length!==firstFields.length||new Set(fields).size!==fields.length||fields.some(x=>!Number.isInteger(x)||x<0||x>=base?.headers.length))throw Error("Selecciona el mismo número de campos distintos en todas las bases.");
     if(!base||!Number.isInteger(key)||key<0||key>=base.headers.length)throw Error("Selecciona una clave válida en cada base.");
     if(extra!==null&&(!Number.isInteger(extra)||extra<0||extra>=base.headers.length||extra===key))throw Error("Selecciona una segunda clave diferente.");
     if(field!==null&&(!Number.isInteger(field)||field<0||field>=base.headers.length))throw Error("Selecciona un campo válido.");
-    if((extra===null)!==(sources[0].extra===null)||(field===null)!==(sources[0].field===null))throw Error("Configura la segunda clave y el campo en todas las bases, o en ninguna.");
+    if((extra===null)!==(sources[0].extra===null))throw Error("Configura la segunda clave y el campo en todas las bases, o en ninguna.");
     for(const row of base.rows){
       const parts=[String(row.v[key]??"").trim(),...(extra===null?[]:[String(row.v[extra]??"").trim()])];
       const missing=parts.some(x=>!x),id=JSON.stringify(parts);
@@ -20,10 +22,12 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
     const present=g.rows.map((r,i)=>r.length?i:-1).filter(i=>i>=0);
     g.present=present.length;g.status=g.missing?"Sin clave":g.rows.some(r=>r.length>1)?"Clave repetida":present.length===sources.length?"En todas":"En algunas";
     g.check="No aplica";
-    if(!g.missing&&!g.rows.some(r=>r.length>1)&&present.length>1&&sources[0].field!==null){
-      const first=present[0],a=g.rows[first][0],f=sources[first].field;
-      const checks=present.slice(1).map(i=>{const b=g.rows[i][0],h=sources[i].field;return compare(a.v[f],b.v[h],mode,a.numeric?.[f],b.numeric?.[h]);});
-      g.check=checks.includes("different")?"Diferente":checks.every(c=>c==="equal")?"Coincide":"Por revisar";
+    const selected=s=>[s.field,...(s.more||[])].filter(x=>x!==null&&x!==undefined);
+    g.checks=[];
+    if(!g.missing&&!g.rows.some(r=>r.length>1)&&present.length>1&&selected(sources[0]).length){
+      const first=present[0],a=g.rows[first][0];
+      g.checks=selected(sources[first]).map((f,j)=>{const checks=present.slice(1).map(i=>{const b=g.rows[i][0],h=selected(sources[i])[j];return compare(a.v[f],b.v[h],Array.isArray(mode)?mode[j]:mode,a.numeric?.[f],b.numeric?.[h]);});return checks.includes("different")?"Diferente":checks.every(c=>c==="equal")?"Coincide":"Por revisar";});
+      g.check=g.checks.includes("Diferente")?"Diferente":g.checks.every(c=>c==="Coincide")?"Coincide":"Por revisar";
     }
   }
   return groups;
@@ -55,26 +59,29 @@ const Multi=(()=>{
    for(const input of card.querySelectorAll("[data-m-sheet],[data-m-sep],[data-m-header]"))input.onchange=changed;
    q("[data-m-use]").onclick=async()=>{
     const rev=++revision;const button=q("[data-m-use]");button.disabled=true;result=null;
-    try{const matrix=await slot.book.sheet(slot.sheet,slot.sep);if(revision!==rev||slots[i]!==slot)return;slot.base=E.makeBase(matrix,slot.name,slot.header,slot.book.sheets[slot.sheet]||"");slot.key=Math.max(0,slot.base.headers.findIndex(h=>E.family(h)==="#0"));slot.extra=null;slot.field=null;slot.error="";}
+    try{const matrix=await slot.book.sheet(slot.sheet,slot.sep);if(revision!==rev||slots[i]!==slot)return;slot.base=E.makeBase(matrix,slot.name,slot.header,slot.book.sheets[slot.sheet]||"");slot.key=Math.max(0,slot.base.headers.findIndex(h=>E.family(h)==="#0"));slot.extra=null;slot.field=null;slot.more=[];slot.error="";}
     catch(e){slot.error=e.message;}finally{if(active===root&&root.isConnected&&slots.includes(slot))render(root);}
    };
    if(!slot.base)return;
    card.insertAdjacentHTML("beforeend",'<p class="note">'+slot.base.rows.length.toLocaleString("es-CO")+' registros cargados.</p><div class="form-grid"><label class="field">Clave principal<select data-m-key>'+cols(slot.base,slot.key)+'</select></label><label class="field">Segunda clave (opcional)<select data-m-extra>'+options([["","Ninguna"],...slot.base.headers.map((h,j)=>[j,h])],slot.extra??"")+'</select></label><label class="field">Campo a comparar (opcional)<select data-m-field>'+options([["","Solo presencia"],...slot.base.headers.map((h,j)=>[j,h])],slot.field??"")+'</select></label></div>');
+   card.insertAdjacentHTML("beforeend",'<div class="form-grid">'+[0,1,2,3].map(j=>'<label class="field">Campo adicional '+(j+2)+'<select data-m-more="'+j+'">'+options([["","Ninguno"],...slot.base.headers.map((h,k)=>[k,h])],slot.more?.[j]??"")+'</select></label>').join("")+'</div>');
+   for(const sel of card.querySelectorAll("[data-m-more]"))sel.onchange=e=>{slot.more=slot.more||[];slot.more[Number(sel.dataset.mMore)]=e.target.value===""?null:Number(e.target.value);invalidate();draw(root);};
    for(const [attr,k] of [["key","key"],["extra","extra"],["field","field"]])q("[data-m-"+attr+"]").onchange=e=>{slot[k]=e.target.value===""?null:Number(e.target.value);invalidate();draw(root);};
   });
   get("multi-add").disabled=slots.length>=8;
   get("multi-add").onclick=()=>{slots.push({});invalidate();render(root);};
   get("multi-clear").onclick=()=>{slots=[{},{},{}];invalidate();render(root);};
   get("multi-mode").onchange=e=>{mode=e.target.value;invalidate();draw(root);};
-  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{result=reconcileMany(slots,mode,E.compare);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
+  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{result=reconcileMany(slots,mode,E.compare);Workspace.record("Cruce múltiple",result.length);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
   draw(root);
  }
  function draw(root){
   const out=root.querySelector("#multi-result");if(!out)return;
   if(!result){out.innerHTML='<p class="panel empty">Configura los archivos y ejecuta el cruce.</p>';return;}
   const items=result.filter(g=>(filter==="all"||g.status===filter||g.check===filter)&&(!search||E.fold(g.parts.join(" ")).includes(E.fold(search))));
-  const headers=["Clave",...slots.flatMap((s,i)=>["Base "+(i+1)+" · "+s.name,...(s.field===null?[]:["Valor B"+(i+1)])]),"Presencia","Comparación"];
-  const row=g=>[g.parts.join(" / "),...g.rows.flatMap((r,i)=>[r.length?String(r.length):"Ausente",...(slots[i].field===null?[]:[r.length===1?String(r[0].v[slots[i].field]??""):r.length?"Clave repetida":""])]),g.status,g.check];
+  const selected=s=>[s.field,...(s.more||[])].filter(x=>x!==null&&x!==undefined);
+  const headers=["Clave",...slots.flatMap((s,i)=>["Base "+(i+1)+" · "+s.name,...selected(s).map(f=>"B"+(i+1)+" · "+s.base.headers[f])]),"Presencia","Comparación",...selected(slots[0]).map((_,j)=>"Verificación "+(j+1))];
+  const row=g=>[g.parts.join(" / "),...g.rows.flatMap((r,i)=>[r.length?String(r.length):"Ausente",...selected(slots[i]).map(f=>r.length===1?String(r[0].v[f]??""):r.length?"Clave repetida":"")]),g.status,g.check,...selected(slots[0]).map((_,j)=>g.checks[j]||"No aplica")];
   out.innerHTML='<div class="section-heading"><h2>'+items.length.toLocaleString("es-CO")+' claves</h2><div class="actions">'+(Portal.canExport?'<button class="btn" id="multi-csv">Exportar CSV</button><button class="btn" id="multi-xlsx">Exportar Excel</button>':'')+'</div></div><div class="panel"><div class="table-tools"><input id="multi-search" class="input" placeholder="Buscar por clave" value="'+esc(search)+'"><select id="multi-filter">'+options([["all","Todos"],["En todas","En todas"],["En algunas","En algunas"],["Clave repetida","Clave repetida"],["Sin clave","Sin clave"],["Diferente","Con diferencias"],["Coincide","Coincide"],["Por revisar","Por revisar"]],filter)+'</select></div>'+table(headers,items.slice(page*20,page*20+20).map(row))+'<div class="page-bar"><span>'+Math.min(page*20+1,items.length)+'–'+Math.min((page+1)*20,items.length)+' de '+items.length+'</span><div class="actions"><button class="btn" id="multi-prev">Anterior</button><button class="btn" id="multi-next">Siguiente</button></div></div></div>';
   const q=id=>out.querySelector("#"+id);
   q("multi-search").onchange=e=>{search=e.target.value;page=0;draw(root);};
