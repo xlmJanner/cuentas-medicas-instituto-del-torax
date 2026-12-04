@@ -1,0 +1,87 @@
+"use strict";
+const reconcileMany=function reconcileMany(sources, mode, compare){
+  if(sources.length<2||sources.length>8)throw Error("Carga entre dos y ocho bases.");
+  const byKey=new Map(), groups=[];
+  for(let s=0;s<sources.length;s++){
+    const {base,key,extra,field}=sources[s];
+    if(!base||!Number.isInteger(key)||key<0||key>=base.headers.length)throw Error("Selecciona una clave válida en cada base.");
+    if(extra!==null&&(!Number.isInteger(extra)||extra<0||extra>=base.headers.length||extra===key))throw Error("Selecciona una segunda clave diferente.");
+    if(field!==null&&(!Number.isInteger(field)||field<0||field>=base.headers.length))throw Error("Selecciona un campo válido.");
+    if((extra===null)!==(sources[0].extra===null)||(field===null)!==(sources[0].field===null))throw Error("Configura la segunda clave y el campo en todas las bases, o en ninguna.");
+    for(const row of base.rows){
+      const parts=[String(row.v[key]??"").trim(),...(extra===null?[]:[String(row.v[extra]??"").trim()])];
+      const missing=parts.some(x=>!x),id=JSON.stringify(parts);
+      let g=missing?null:byKey.get(id);
+      if(!g){g={parts,missing,rows:Array.from({length:sources.length},()=>[])};groups.push(g);if(!missing)byKey.set(id,g);}
+      g.rows[s].push(row);
+    }
+  }
+  for(const g of groups){
+    const present=g.rows.map((r,i)=>r.length?i:-1).filter(i=>i>=0);
+    g.present=present.length;g.status=g.missing?"Sin clave":g.rows.some(r=>r.length>1)?"Clave repetida":present.length===sources.length?"En todas":"En algunas";
+    g.check="No aplica";
+    if(!g.missing&&!g.rows.some(r=>r.length>1)&&present.length>1&&sources[0].field!==null){
+      const first=present[0],a=g.rows[first][0],f=sources[first].field;
+      const checks=present.slice(1).map(i=>{const b=g.rows[i][0],h=sources[i].field;return compare(a.v[f],b.v[h],mode,a.numeric?.[f],b.numeric?.[h]);});
+      g.check=checks.includes("different")?"Diferente":checks.every(c=>c==="equal")?"Coincide":"Por revisar";
+    }
+  }
+  return groups;
+};
+if(typeof module!=="undefined"&&module.exports)module.exports=reconcileMany;
+const Multi=(()=>{
+ let slots=[{},{},{}], result=null, active=null, page=0, mode="exact", filter="all", search="", revision=0;
+ const invalidate=()=>{result=null;page=0;revision++;};
+ function render(root){
+  active=root;
+  root.innerHTML='<section class="section panel form-card"><h2>Archivos del cruce múltiple</h2><p class="body-copy">Carga de 2 a 8 bases independientes. Selecciona la hoja, los encabezados y las columnas de identificación. Los archivos se procesan localmente y no se guardan al recargar.</p><div id="multi-slots"></div><div class="actions"><button type="button" class="btn" id="multi-add">Añadir base</button><button type="button" class="btn" id="multi-clear">Vaciar cruce</button></div><label class="field">Tipo de comparación de valores<select id="multi-mode">'+options(Object.entries(E.modeLabels),mode)+'</select></label><div class="actions"><button type="button" class="btn primary" id="multi-run">Ejecutar cruce múltiple</button></div><p id="multi-msg" role="status"></p></section><section class="section" id="multi-result"></section>';
+  const get=id=>root.querySelector("#"+id), list=get("multi-slots");
+  slots.forEach((slot,i)=>{
+   const card=document.createElement("section");card.className="section panel inset";card.innerHTML='<div class="section-heading"><h3>Base '+(i+1)+'</h3><button type="button" class="btn" data-m-remove>Retirar</button></div><label class="field">Archivo<input type="file" accept=".xlsx,.csv,.tsv,.txt" class="input" data-m-file></label><p class="body-copy">'+esc(slot.name||"Sin archivo")+'</p>';
+   list.append(card);
+   const q=s=>card.querySelector(s);
+   q("[data-m-remove]").disabled=slots.length<=2;
+   q("[data-m-remove]").onclick=()=>{slots.splice(i,1);invalidate();render(root);};
+   q("[data-m-file]").onchange=async ev=>{
+    const file=ev.target.files[0];if(!file)return;
+    invalidate();const next={name:file.name,loading:true};slots[i]=next;render(root);
+    try{next.book=await F.openFile(file);next.sheet=0;next.header=1;next.sep="";}catch(e){next.error=e.message;}finally{next.loading=false;if(active===root&&root.isConnected&&slots.includes(next))render(root);}
+   };
+   if(slot.loading){card.insertAdjacentHTML("beforeend",'<p role="status">Leyendo archivo…</p>');return;}
+   if(slot.error)card.insertAdjacentHTML("beforeend",'<p class="note error">'+esc(slot.error)+'</p>');
+   if(!slot.book)return;
+   card.insertAdjacentHTML("beforeend",'<div class="form-grid">'+(slot.book.type==="xlsx"?'<label class="field">Hoja<select data-m-sheet>'+options(slot.book.sheets.map((s,j)=>[j,s]),slot.sheet)+'</select></label>':'<label class="field">Separador<select data-m-sep>'+options([["","Automático"],[";","Punto y coma"],[",","Coma"],["\t","Tabulación"],["|","Barra vertical"]],slot.sep)+'</select></label>')+'<label class="field">Fila de encabezados<input type="number" min="1" step="1" class="input" data-m-header value="'+esc(slot.header)+'"></label></div><button type="button" class="btn" data-m-use>Usar esta base</button>');
+   const changed=()=>{slot.sheet=Number(q("[data-m-sheet]")?.value||0);slot.sep=q("[data-m-sep]")?.value||"";slot.header=Number(q("[data-m-header]").value);slot.base=null;slot.error="";invalidate();render(root);};
+   for(const input of card.querySelectorAll("[data-m-sheet],[data-m-sep],[data-m-header]"))input.onchange=changed;
+   q("[data-m-use]").onclick=async()=>{
+    const rev=++revision;const button=q("[data-m-use]");button.disabled=true;result=null;
+    try{const matrix=await slot.book.sheet(slot.sheet,slot.sep);if(revision!==rev||slots[i]!==slot)return;slot.base=E.makeBase(matrix,slot.name,slot.header,slot.book.sheets[slot.sheet]||"");slot.key=Math.max(0,slot.base.headers.findIndex(h=>E.family(h)==="#0"));slot.extra=null;slot.field=null;slot.error="";}
+    catch(e){slot.error=e.message;}finally{if(active===root&&root.isConnected&&slots.includes(slot))render(root);}
+   };
+   if(!slot.base)return;
+   card.insertAdjacentHTML("beforeend",'<p class="note">'+slot.base.rows.length.toLocaleString("es-CO")+' registros cargados.</p><div class="form-grid"><label class="field">Clave principal<select data-m-key>'+cols(slot.base,slot.key)+'</select></label><label class="field">Segunda clave (opcional)<select data-m-extra>'+options([["","Ninguna"],...slot.base.headers.map((h,j)=>[j,h])],slot.extra??"")+'</select></label><label class="field">Campo a comparar (opcional)<select data-m-field>'+options([["","Solo presencia"],...slot.base.headers.map((h,j)=>[j,h])],slot.field??"")+'</select></label></div>');
+   for(const [attr,k] of [["key","key"],["extra","extra"],["field","field"]])q("[data-m-"+attr+"]").onchange=e=>{slot[k]=e.target.value===""?null:Number(e.target.value);invalidate();draw(root);};
+  });
+  get("multi-add").disabled=slots.length>=8;
+  get("multi-add").onclick=()=>{slots.push({});invalidate();render(root);};
+  get("multi-clear").onclick=()=>{slots=[{},{},{}];invalidate();render(root);};
+  get("multi-mode").onchange=e=>{mode=e.target.value;invalidate();draw(root);};
+  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{result=reconcileMany(slots,mode,E.compare);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
+  draw(root);
+ }
+ function draw(root){
+  const out=root.querySelector("#multi-result");if(!out)return;
+  if(!result){out.innerHTML='<p class="panel empty">Configura los archivos y ejecuta el cruce.</p>';return;}
+  const items=result.filter(g=>(filter==="all"||g.status===filter||g.check===filter)&&(!search||E.fold(g.parts.join(" ")).includes(E.fold(search))));
+  const headers=["Clave",...slots.flatMap((s,i)=>["Base "+(i+1)+" · "+s.name,...(s.field===null?[]:["Valor B"+(i+1)])]),"Presencia","Comparación"];
+  const row=g=>[g.parts.join(" / "),...g.rows.flatMap((r,i)=>[r.length?String(r.length):"Ausente",...(slots[i].field===null?[]:[r.length===1?String(r[0].v[slots[i].field]??""):r.length?"Clave repetida":""])]),g.status,g.check];
+  out.innerHTML='<div class="section-heading"><h2>'+items.length.toLocaleString("es-CO")+' claves</h2><div class="actions">'+(Portal.canExport?'<button class="btn" id="multi-csv">Exportar CSV</button><button class="btn" id="multi-xlsx">Exportar Excel</button>':'')+'</div></div><div class="panel"><div class="table-tools"><input id="multi-search" class="input" placeholder="Buscar por clave" value="'+esc(search)+'"><select id="multi-filter">'+options([["all","Todos"],["En todas","En todas"],["En algunas","En algunas"],["Clave repetida","Clave repetida"],["Sin clave","Sin clave"],["Diferente","Con diferencias"],["Coincide","Coincide"],["Por revisar","Por revisar"]],filter)+'</select></div>'+table(headers,items.slice(page*20,page*20+20).map(row))+'<div class="page-bar"><span>'+Math.min(page*20+1,items.length)+'–'+Math.min((page+1)*20,items.length)+' de '+items.length+'</span><div class="actions"><button class="btn" id="multi-prev">Anterior</button><button class="btn" id="multi-next">Siguiente</button></div></div></div>';
+  const q=id=>out.querySelector("#"+id);
+  q("multi-search").onchange=e=>{search=e.target.value;page=0;draw(root);};
+  q("multi-filter").onchange=e=>{filter=e.target.value;page=0;draw(root);};
+  q("multi-prev").disabled=page===0;q("multi-next").disabled=(page+1)*20>=items.length;
+  q("multi-prev").onclick=()=>{page--;draw(root);};q("multi-next").onclick=()=>{page++;draw(root);};
+  for(const ext of ["csv","xlsx"]){const button=q("multi-"+ext);if(button)button.onclick=async()=>{const rev=revision;if(!await Portal.authorize("exportacion")||!root.isConnected||rev!==revision)return;try{const rows=[headers,...items.map(row)],blob=ext==="csv"?F.csvReport(rows):F.xlsxReport(rows),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="Cruce_multiple."+ext;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){notify(e.message);}};}
+ }
+ return {render};
+})();
