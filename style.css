@@ -46,3 +46,23 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 .password-control{display:block;position:relative;min-width:0}.password-control .input{width:100%;min-height:44px;padding-right:48px}.eye-control{position:absolute;right:1px;top:1px;bottom:1px;width:44px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;background:transparent;color:#22588b}.eye-control svg{width:21px;height:21px}.eye-control:hover{background:#eaf3ff}.password-caption+.password-control{margin-top:-11px}.institution#usuario-menu{min-width:0;overflow-wrap:anywhere;font-size:1.06rem}
 
 .sidebar-content .nav-group{margin:20px 10px 7px;line-height:1.3;font-size:.67rem}.sidebar-content{padding-top:16px}.sidebar-content .nav-link{padding:8px 10px;min-height:38px;font-size:.82rem}.sidebar-content .side-bottom{padding-top:20px}.topbar #mi-cuenta{margin-left:auto}.topbar .account-chip{display:none!important}.topbar{height:auto;min-height:var(--bar);flex-wrap:wrap;padding-block:8px}.inset{padding:14px}.form-card .actions{margin-block:12px}.form-card .field{margin-block:8px}.form-card .note{margin-block:12px}.form-card .summary{margin-top:16px}
+
+/* Carga de archivos institucional: zona amplia y listado operativo */
+.upload-panel{padding:20px;margin:0 0 18px;box-shadow:0 2px 7px #15344f08}
+.upload-config{display:flex;justify-content:flex-end;margin-bottom:12px}.upload-config .field{width:min(100%,210px)}
+.upload-zone{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;width:100%;min-height:185px;padding:24px 18px;border:2px dashed #c4d1e1;border-radius:10px;background:#f0f4f9;text-align:center;color:#26374c;cursor:pointer;transition:background .15s,border-color .15s}
+.upload-zone>.ico{width:37px;height:37px;color:#397bbd;stroke-width:1.5;margin-bottom:8px}
+.upload-zone strong{font-size:.94rem;font-weight:650}.upload-zone span{font-size:.82rem;color:#61758c}.upload-zone small{font-size:.73rem;color:#61758c}
+.upload-zone:hover,.upload-zone.drag,.upload-zone:focus-within{background:#e4effc;border-color:#4989ca}
+.upload-native{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.upload-table{border:1px solid #dce5ef;border-radius:9px}
+.upload-table .tbl th{background:#e2eaf3;color:#51667f;text-transform:uppercase;letter-spacing:.035em;font-size:.71rem;padding:13px 14px}
+.upload-table .tbl td{padding:15px 14px;border-color:#e1e7ee;vertical-align:middle}
+.file-name-cell strong,.file-name-cell small{display:block;max-width:310px;overflow:hidden;text-overflow:ellipsis}.file-name-cell small{color:var(--muted)}
+.file-status{display:inline-flex;align-items:center;border-radius:999px;border:1px solid #d8e2ed;background:#eef3f8;color:#52677c;padding:4px 10px;font-weight:650;font-size:.73rem}
+.file-status.ready{background:#e6f7ef;border-color:#bee8d6;color:#14694f}
+.file-actions{display:flex;gap:6px;align-items:center}.file-actions .icon-btn{width:33px;height:33px;color:#326796}
+.upload-table tr.drag{background:#e4effc}.file-note{color:var(--muted);font-size:.77rem;margin-top:12px}
+.upload-settings{display:flex;align-items:center;gap:8px;min-width:210px}.upload-settings .field{min-width:90px;margin:0!important}.upload-settings .field input{width:85px}
+#ws-books,#multi-files{margin-top:18px}#multi-slots .upload-zone{min-height:145px}#multi-slots .inset{scroll-margin-top:12px}
+@media(max-width:650px){.upload-panel{padding:12px;margin-bottom:12px}.upload-zone{min-height:155px;padding:17px 10px}.upload-table .tbl td,.upload-table .tbl th{padding:11px 10px}.file-name-cell strong{max-width:180px}}
