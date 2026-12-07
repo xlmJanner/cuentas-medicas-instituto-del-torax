@@ -274,13 +274,14 @@ const FevRips=(()=>{
     q("rows").replaceChildren();
     for(const r of entries.slice(page*size,(page+1)*size)){
      const tr=document.createElement("tr"),cell=t=>{const x=document.createElement("td");x.textContent=t;tr.append(x);return x;};
-     cell(String(r.data?.numFactura||r.name));cell(r.data?.tipoNota?String(r.data.tipoNota):"NORMAL");cell(r.date);cell(Portal.username);
+     cell(String(r.data?.numFactura||r.name));cell(!r.data?"SIN IDENTIFICAR":r.data.tipoNota?String(r.data.tipoNota):"NORMAL");cell(r.date);cell(Portal.username);
      const state=document.createElement("span");state.className="rips-state "+(r.hits.length?"bad":"good");state.textContent=r.hits.length?"REVISAR ("+r.hits.length+")":r.changed?"CORREGIDO LOCAL":"SIN HALLAZGOS LOCALES";cell("").append(state);
      const actions=cell("");actions.className="rips-queue-actions";
      const action=(icon,label,fn,disabled=false)=>{const b=document.createElement("button");b.type="button";b.className="btn";b.title=label;b.setAttribute("aria-label",label);b.innerHTML=ic(icon);b.disabled=disabled;b.onclick=fn;actions.append(b);};
      action("alert","Ver errores y soluciones",()=>open(r));
      action("settings","Soluciones disponibles",()=>open(r));
      action("file","Adjuntar XML de esta factura",()=>{xmlRow=r;q("xml").value="";q("xml").click();});
+     action("book","Descargar informe de errores",async()=>{if(!await allow()||!entries.includes(r))return;inspect(r);const report={factura:r.data?.numFactura??null,archivo:r.name,cobertura:r.cover||null,modalidad:r.pay||null,xml:r.xmlName||null,estado:"Prevalidación local, no enviado",hallazgos:r.hits.map(h=>({tipo:h.kind,detalle:h.msg,ruta:h.path,opciones:h.choices})),nota:"Los errores XML requieren corrección en el sistema facturador autorizado. Verificar soportes reales."};dl(pretty(report),r.name.replace(/\.json$/i,"")+"_informe_errores.json","application/json");});
      action("download","Descargar JSON",async()=>{if(!await allow()||!entries.includes(r))return;if(r.hits.length&&!confirm("Hay hallazgos pendientes. ¿Descargar igualmente?"))return;dl(r.data?pretty(r.data):r.original,r.name.replace(/\.json$/i,"")+(r.changed?"_corregido":"")+".json","application/json");},!r.data);
      action("trash","Eliminar de la lista",()=>{if(confirm("¿Retirar esta factura de la lista local?")){entries.splice(entries.indexOf(r),1);renderRows();}});
      q("rows").append(tr);
@@ -293,12 +294,12 @@ const FevRips=(()=>{
     if(!entries.includes(r))return;
     active=r;inspect(r);renderRows();
     const body=q("body");body.replaceChildren();
-    const p=document.createElement("p");p.textContent="Factura "+String(r.data?.numFactura||r.name)+" · "+r.hits.length+" hallazgos locales.";body.append(p);
+    const p=document.createElement("p");p.textContent="Factura "+String(r.data?.numFactura||r.name)+" · "+r.hits.length+" hallazgos locales.";body.append(p);if(!r.data){const a=document.createElement("p");a.textContent="Para reparar sintaxis inválida, abre el editor avanzado individual y carga el archivo original.";body.append(a);}
     const context=document.createElement("div");context.className="form-grid";body.append(context);
     for(const [key,label,n] of [["cover","Cobertura real",17],["pay","Modalidad de pago real",4]]){
      const l=document.createElement("label");l.className="field";l.textContent=label;const s=document.createElement("select");s.className="input";s.innerHTML=opts(n);s.value=r[key]||"";s.disabled=!!r.xml?.[key];s.onchange=()=>{r[key]=s.value;open(r);};l.append(s);context.append(l);
     }
-    const xmlInfo=document.createElement("p");xmlInfo.textContent=r.xml?"XML adjunto: "+r.xmlName:"Sin XML: las validaciones cruzadas son parciales. Adjunta el XML desde el listado.";body.append(xmlInfo);
+    const xmlInfo=document.createElement("p");xmlInfo.textContent=r.xml?"XML adjunto: "+r.xmlName+" · conceptos reconocidos: "+(r.xml.revenues.map(two).join(", ")||"ninguno (revisión adicional necesaria)"):"Sin XML: las validaciones cruzadas son parciales. Adjunta el XML desde el listado.";body.append(xmlInfo);
     const list=document.createElement("ul");list.style.maxHeight="180px";list.style.overflow="auto";for(const h of r.hits.slice(0,150)){const li=document.createElement("li");li.textContent=h.kind+" · "+h.msg+(h.path?" · "+h.path:"");list.append(li);}body.append(list);
     if(r.hits.length>150){const more=document.createElement("p");more.textContent="Se muestran 150 de "+r.hits.length+" hallazgos.";body.append(more);}
     const controls=[];
