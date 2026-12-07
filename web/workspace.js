@@ -165,11 +165,168 @@ const FevRips=(()=>{
   const id=[...node.children].find(el=>el.localName==="ID")?.textContent.trim();
   return {id,kind:node.localName};
  }
+
+ function correctionEditor(root){
+  const host=root.querySelector("#fev-editor");
+  const writable=Portal.canExport;
+  if(!writable){host.innerHTML=note("La edición y descarga están disponibles para niveles 1 a 3. El nivel 4 conserva la prevalidación.");return;}
+  host.innerHTML=note("Modo exclusivamente local: corrige un borrador, confirma los datos contra los soportes reales y descarga otro archivo. No se envía nada a SISPRO ni se modifica el XML firmado.")+
+  '<div class="form-grid"><label class="field" data-file-zone>RIPS JSON a corregir<input type="file" class="input" id="fix-file" accept=".json,application/json"></label></div>'+
+  '<div class="actions"><button type="button" class="btn" id="fix-load">Cargar JSON</button><button type="button" class="btn" id="fix-reuse">Usar JSON de prevalidación</button><button type="button" class="btn" id="fix-reset" disabled>Restaurar original</button><button type="button" class="btn" id="fix-undo" disabled>Deshacer último cambio</button><button type="button" class="btn" id="fix-close">Retirar archivo</button></div>'+
+  '<p id="fix-status" role="status"></p><div id="fix-work" hidden><div class="actions"><button type="button" class="btn primary" id="fix-check">Validar borrador</button></div>'+
+  note("Para revisar la matriz, selecciona la cobertura y modalidad de pago reales en los campos superiores. El XML es opcional. Las sugerencias no autorizan cambios de datos clínicos o financieros.")+
+  '<label class="field">Filtrar hallazgos<input class="input" id="fix-filter" placeholder="Campo, ruta, tipo de error"></label><div id="fix-issues"></div>'+
+  '<h3>Editar cualquier campo del JSON</h3>'+note("Selecciona un hallazgo o escribe su ruta JSON Pointer (ej.: /usuarios/0/tipoUsuario). Escribe el valor como JSON: texto entre comillas, número sin comillas, null cuando corresponda. Los índices empiezan en 0.")+
+  '<div class="form-grid"><label class="field">Ruta del campo<input class="input" id="fix-path" autocomplete="off"></label><label class="field">Nuevo valor JSON<input class="input" id="fix-value" autocomplete="off"></label></div>'+
+  '<label class="field">Motivo de corrección (sin datos personales)<input class="input" id="fix-reason" maxlength="180"></label>'+
+  '<label><input type="checkbox" id="fix-confirm"> Confirmo que el valor coincide con los soportes reales.</label><div class="actions"><button type="button" class="btn primary" id="fix-apply">Aplicar a este campo</button><button type="button" class="btn" id="fix-batch">Corregir hallazgos equivalentes…</button></div>'+
+  '<details><summary>Editor avanzado de JSON (incluye errores de sintaxis y campos no previstos)</summary>'+note("Edición manual de todo el contenido. Revisa los cambios antes de aplicarlos. No se modifica la factura electrónica.")+'<label class="field">Borrador JSON<textarea id="fix-raw" class="input" rows="14" spellcheck="false" autocomplete="off"></textarea></label><button type="button" class="btn" id="fix-raw-apply">Aplicar edición avanzada</button></details>'+
+  '<h3>Historial de cambios de esta pestaña</h3><div id="fix-history"></div><div class="actions"><button type="button" class="btn primary" id="fix-download">Descargar JSON corregido · sin enviar</button></div>'+note("El resultado no es un CUV ni una aprobación oficial. No se guarda en el servidor. Al salir o recargar se pierde este borrador; descarga antes de cerrar.")+'</div>';
+  const e=id=>host.querySelector("#fix-"+id), val=id=>root.querySelector("#fev-"+id)?.value||"";
+  let original="",name="",draft=null,issues=[],history=[],seq=0,rawInvalid=false,loaded=false;
+  const permit=async()=>root.isConnected&&Portal.canExport&&await Portal.authorize("exportacion")&&root.isConnected;
+  const status=s=>{e("status").textContent=s;};
+  const pretty=x=>JSON.stringify(x,null,2);
+  const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const pointer=parts=>"/"+parts.map(p=>String(p).replace(/~/g,"~0").replace(/\//g,"~1")).join("/");
+  function parse(raw){
+   const data=JSON.parse(raw);
+   if(!data||typeof data!=="object"||Array.isArray(data))throw Error("Se requiere un objeto JSON de RIPS.");
+   const stack=[data];while(stack.length){const x=stack.pop();for(const v of Object.values(x)){if(typeof v==="number"&&(!Number.isFinite(v)||(Number.isInteger(v)&&!Number.isSafeInteger(v))))throw Error("Hay números fuera del rango seguro de JSON en el navegador. Corrígelos en el sistema de origen.");if(v&&typeof v==="object")stack.push(v);}}
+   return data;
+  }
+  function locate(data,path){
+   if(typeof path!=="string"||!path.startsWith("/")||/~(?![01])/.test(path))throw Error("Ruta JSON Pointer inválida.");
+   const parts=path.slice(1).split("/").map(x=>x.replace(/~1/g,"/").replace(/~0/g,"~"));
+   if(parts.some(p=>["__proto__","constructor","prototype"].includes(p)))throw Error("Ruta no permitida.");
+   let parent=data;
+   for(const p of parts.slice(0,-1)){if(!parent||typeof parent!=="object"||!Object.hasOwn(parent,p))throw Error("La ruta no existe.");parent=parent[p];}
+   const key=parts.at(-1);
+   if(!parent||typeof parent!=="object"||(Array.isArray(parent)&&(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=parent.length)))throw Error("Ruta no válida.");
+   return {parent,key,exists:Object.hasOwn(parent,key),value:parent[key]};
+  }
+  function write(data,path,value){const {parent,key}=locate(data,path);Object.defineProperty(parent,key,{value,writable:true,enumerable:true,configurable:true});}
+  function add(out,path,msg,kind="Revisar",choices=[]){if(out.length<20000)out.push({path,msg,kind,choices});}
+  function scan(data,cover,pay){
+   const out=[],c=code(cover,17),p=code(pay,4),row=c?matrix[c]:null;
+   if(!row)add(out,"","Selecciona la cobertura real para comprobar la matriz.");
+   else if(!p||!row[0].includes(p))add(out,"","Modalidad de pago ausente o incompatible; revisa el XML original.");
+   if(c===1)add(out,"","Cobertura 01 sujeta a deshabilitación; verifica la cobertura real.");
+   for(const key of ["numDocumentoIdObligado","numFactura"]){if(typeof data[key]!=="string"||!data[key].trim())add(out,pointer([key]),"Identificador ausente o no textual; verifica el documento de origen.");}
+   if(!Array.isArray(data.usuarios)||!data.usuarios.length){add(out,"/usuarios","Falta un arreglo de usuarios con registros.");return out;}
+   for(const [i,u] of data.usuarios.entries()){
+    const base=["usuarios",i];
+    if(!u||typeof u!=="object"||Array.isArray(u)){add(out,pointer(base),"Registro de usuario inválido.");continue;}
+    const user=code(u.tipoUsuario,14),up=pointer([...base,"tipoUsuario"]);
+    if(!user||typeof u.tipoUsuario!=="string"||!(/^\d{2}$/.test(u.tipoUsuario))||(row&&!row[1].includes(user)))add(out,up,"Tipo de usuario ausente, con formato incorrecto o incompatible con la cobertura.", "Posible rechazo",(row?row[1]:Array.from({length:14},(_,j)=>j+1)).map(two));
+    for(const key of ["tipoDocumentoIdentificacion","numDocumentoIdentificacion","fechaNacimiento"]){if(typeof u[key]!=="string"||!u[key].trim())add(out,pointer([...base,key]),"Dato del usuario ausente o no textual; verificar fuente.");}
+    const services=u.servicios;
+    if(!services||typeof services!=="object"||Array.isArray(services)){add(out,pointer([...base,"servicios"]),"Estructura de servicios inválida.");continue;}
+    for(const [group,arr] of Object.entries(services)){
+     if(!Array.isArray(arr)){add(out,pointer([...base,"servicios",group]),"El grupo de servicios debe revisarse.");continue;}
+     for(const [j,s] of arr.entries()){
+      const sp=[...base,"servicios",group,j];
+      if(!s||typeof s!=="object"||Array.isArray(s)){add(out,pointer(sp),"Registro de servicio inválido.");continue;}
+      const rec=code(s.conceptoRecaudo,5),cups=s.codConsulta||s.codProcedimiento||"",rp=pointer([...sp,"conceptoRecaudo"]);
+      if(Object.hasOwn(s,"conceptoRecaudo")||["consultas","procedimientos","medicamentos","otrosServicios"].includes(group)){
+       let possible=(row?row[2]:[1,2,3,5]).filter(v=>v!==4);
+       if(c===16&&/^(8902|8903)/.test(String(cups)))possible=possible.filter(v=>v!==2);
+       if(!rec||typeof s.conceptoRecaudo!=="string"||!/^\d{2}$/.test(s.conceptoRecaudo)||!possible.includes(rec))add(out,rp,"Concepto de recaudo ausente, con formato incorrecto o incompatible. Verifica el recaudo real.", "Posible rechazo",possible.map(two));
+       if((c===16&&rec===1)||(c===17&&rec===2)||(c===16&&rec===2&&!cups))add(out,rp,"Excepción de la matriz: confirma la nota oficial y los soportes antes de modificar.");
+       if(rec===5&&typeof s.valorPagoModerador==="number"&&s.valorPagoModerador!==0)add(out,pointer([...sp,"valorPagoModerador"]),"Recaudo no aplica con valor distinto de cero: verifica concepto, valor y FEV de recaudo.");
+       if(rec&&rec!==5&&typeof s.valorPagoModerador==="number"&&s.valorPagoModerador===0)add(out,pointer([...sp,"valorPagoModerador"]),"Concepto de recaudo con valor cero: verificar si corresponde.");
+      }
+      for(const key of ["valorPagoModerador","vrServicio"]){if(Object.hasOwn(s,key)&&(typeof s[key]!=="number"||!Number.isFinite(s[key])||s[key]<0))add(out,pointer([...sp,key]),"Valor monetario con formato incorrecto o negativo. Contrasta los soportes.");}
+      if(Object.hasOwn(s,"consecutivo")&&(!Number.isSafeInteger(s.consecutivo)||s.consecutivo<1))add(out,pointer([...sp,"consecutivo"]),"Consecutivo inválido o no entero positivo.");
+     }
+    }
+   }
+   return out;
+  }
+  async function validate(){
+   if(!draft){issues=[];draw();return;}
+   const id=++seq,current=draft,cover=val("cover"),pay=val("pay");
+   const out=scan(current,cover,pay),file=root.querySelector("#fev-xml")?.files[0];
+   if(file){try{const xml=xmlInvoice(await read(file));if(xml.kind==="Invoice"&&xml.id!==current.numFactura)add(out,"/numFactura","Número de factura distinto del XML. Verifica el documento correcto antes de cambiarlo.","Posible rechazo");else if(xml.kind!=="Invoice")add(out,"","NC/ND: la referencia a la factura requiere revisión independiente.");}catch(err){add(out,"","No se pudo revisar XML: "+err.message);}}
+   if(id!==seq||draft!==current||!root.isConnected)return;
+   issues=out;draw();status(out.length?(out.length>=20000?"Al menos ":"")+out.length+" hallazgos locales. No equivale a la respuesta del MUV.":"Sin hallazgos en estas comprobaciones limitadas. No es validación oficial.");
+  }
+  function draw(){
+   const needle=e("filter").value.toLowerCase(),filtered=issues.filter(x=>(x.path+" "+x.msg+" "+x.kind).toLowerCase().includes(needle));
+   e("issues").innerHTML=filtered.length?'<div style="overflow:auto"><table><thead><tr><th>Hallazgo</th><th>Campo y valor actual</th><th>Códigos posibles</th><th>Acción</th></tr></thead><tbody>'+filtered.slice(0,200).map((x,i)=>{
+    let value="";try{value=x.path?JSON.stringify(locate(draft,x.path).value)??"(ausente)":"";}catch{}
+    return '<tr><td>'+esc(x.kind+": "+x.msg)+'</td><td>'+esc(x.path)+'<br>'+esc(value.slice(0,200))+'</td><td>'+esc(x.choices.join(", ")||"Verificar soporte")+'</td><td>'+(x.path?'<button class="btn" type="button" data-fix-index="'+i+'">Corregir</button>':"Revisar origen")+'</td></tr>';
+   }).join("")+'</tbody></table></div>'+note(filtered.length>200?"Se muestran 200 de "+filtered.length+"; utiliza el filtro para localizar otros.":"Hallazgos mostrados: "+filtered.length):note("No hay hallazgos para mostrar con este filtro.");
+   e("issues").querySelectorAll("[data-fix-index]").forEach(b=>b.onclick=()=>{const x=filtered[Number(b.dataset.fixIndex)];e("path").value=x.path;try{e("value").value=JSON.stringify(locate(draft,x.path).value)??"";}catch{e("value").value="";}e("confirm").checked=false;e("value").focus();});
+   e("history").innerHTML=history.length?'<ol>'+history.slice().reverse().map(h=>'<li>'+esc(h.label+" · "+h.reason)+'</li>').join("")+'</ol>':note("Sin cambios aplicados.");
+   e("undo").disabled=!history.length;e("reset").disabled=!loaded;e("download").disabled=!draft||rawInvalid;
+  }
+  function refresh(){e("raw").value=draft?pretty(draft):original;draw();}
+  function record(next,label,reason){
+   if(history.length>=20)throw Error("Límite de 20 cambios por sesión; descarga y vuelve a cargar el borrador si necesitas continuar.");
+   history.push({before:draft,invalid:rawInvalid,raw:e("raw").value,label,reason});draft=next;rawInvalid=false;e("confirm").checked=false;refresh();validate();Workspace.record("Corrección local de RIPS",1);
+  }
+  function requireConfirm(){const reason=e("reason").value.trim();if(!e("confirm").checked||!reason)throw Error("Confirma los soportes e indica el motivo de corrección.");return reason;}
+  async function load(file){
+   if(!await permit())return;
+   if(loaded&&!confirm("¿Retirar el borrador actual? Descarga primero si quieres conservarlo."))return;
+   try{
+    const raw=await read(file);if(!root.isConnected)return;
+    original=raw;name=file.name;loaded=true;draft=null;history=[];issues=[];rawInvalid=false;++seq;e("work").hidden=false;e("path").value=e("value").value=e("reason").value="";e("confirm").checked=false;
+    try{draft=parse(raw);refresh();await validate();}catch(err){rawInvalid=true;refresh();e("raw").value=original;e("raw").closest("details").open=true;status("Revisa el JSON en el editor avanzado: "+err.message);}
+   }catch(err){status(err.message);}
+  }
+  e("load").onclick=()=>load(e("file").files[0]);
+  e("reuse").onclick=()=>load(root.querySelector("#fev-json")?.files[0]);
+  e("filter").oninput=draw;
+  e("check").onclick=async()=>{if(await permit())await validate();};
+  e("apply").onclick=async()=>{
+   if(!await permit()||!draft)return;
+   try{
+    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path);
+    if(old.exists&&eq(old.value,value))throw Error("El valor no cambió.");
+    const next=structuredClone(draft);write(next,path,value);parse(pretty(next));record(next,"Campo "+path,reason);
+   }catch(err){status(err.message);}
+  };
+  e("batch").onclick=async()=>{
+   if(!await permit()||!draft)return;
+   try{
+    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path),selected=issues.find(x=>x.path===path&&x.choices.length);
+    if(!selected||!["conceptoRecaudo","tipoUsuario"].includes(old.key))throw Error("La corrección múltiple solo se permite para hallazgos equivalentes de tipo de usuario o recaudo.");
+    if(eq(old.value,value))throw Error("El valor no cambió.");
+    const paths=[...new Set(issues.filter(x=>x.choices.includes(value)&&x.path.endsWith("/"+old.key)).map(x=>x.path))].filter(p=>{try{const a=locate(draft,p);return a.exists===old.exists&&eq(a.value,old.value);}catch{return false;}});
+    if(!paths.includes(path))throw Error("El nuevo código debe estar entre las opciones de la matriz para el campo seleccionado.");
+    const preview=paths.slice(0,8).join("\n");
+    if(!confirm("Cambiar "+paths.length+" campos "+old.key+" de "+JSON.stringify(old.value)+" a "+JSON.stringify(value)+" únicamente si verificaste TODOS los soportes.\n"+preview+(paths.length>8?"\n…":"")))return;
+    const next=structuredClone(draft);for(const p of paths)write(next,p,value);parse(pretty(next));record(next,"Corrección múltiple de "+paths.length+" campos "+old.key,reason);
+   }catch(err){status(err.message);}
+  };
+  e("raw-apply").onclick=async()=>{
+   if(!await permit())return;
+   try{const reason=requireConfirm(),next=parse(e("raw").value);if(draft&&eq(draft,next))throw Error("No se encontraron cambios.");if(!confirm("Aplicar el contenido completo del editor avanzado al borrador. ¿Revisaste todos los cambios?"))return;record(next,"Edición avanzada",reason);}catch(err){status(err.message);}
+  };
+  e("undo").onclick=async()=>{if(!await permit()||!history.length)return;const h=history.pop();draft=h.before;rawInvalid=h.invalid;++seq;refresh();if(rawInvalid)e("raw").value=h.raw;await validate();status("Última corrección deshecha. Vuelve a validar si corresponde.");};
+  e("reset").onclick=async()=>{if(!await permit()||!loaded||!confirm("¿Descartar todas las correcciones y restaurar el original?"))return;history=[];issues=[];++seq;try{draft=parse(original);rawInvalid=false;}catch{draft=null;rawInvalid=true;}refresh();await validate();};
+  e("close").onclick=()=>{if(!loaded||confirm("¿Retirar archivo y borrador?")){++seq;original="";name="";draft=null;loaded=false;history=[];issues=[];rawInvalid=false;e("file").value="";e("work").hidden=true;e("raw").value="";e("path").value=e("value").value=e("reason").value="";e("confirm").checked=false;draw();status("Archivo retirado.");}};
+  e("download").onclick=async()=>{
+   if(!await permit()||!draft||rawInvalid)return;
+   try{
+    if(e("raw").value!==pretty(draft))throw Error("Hay cambios sin aplicar en el editor avanzado. Aplícalos o restáuralos antes de descargar.");
+    await validate();
+    if(!root.isConnected||!draft)return;
+    if(issues.length&&!confirm("El borrador aún presenta "+issues.length+" hallazgos locales. ¿Descargar de todos modos para seguir corrigiendo fuera de la página?"))return;
+    const url=URL.createObjectURL(new Blob([pretty(draft)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=(name.replace(/\.json$/i,"")||"rips")+"_corregido.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);Workspace.record("Descarga local de RIPS corregido",1);status("JSON descargado localmente. No enviado a SISPRO.");
+   }catch(err){status(err.message);}
+  };
+ }
+
  function render(root){
   root.innerHTML=card("Prevalidación FEV-RIPS",note("Matriz oficial consultada el 6 de diciembre de 2026. Los archivos se leen localmente en esta pestaña. El resultado NO es una validación oficial del Ministerio ni una radicación.")+'<p><a href="'+source+'" target="_blank" rel="noopener noreferrer">Abrir SISPRO: matriz, manuales y validador oficial</a></p><div class="form-grid">'+field("fev-cover","Cobertura o plan de beneficio",17)+field("fev-pay","Modalidad de pago (XML)",4)+field("fev-user","Tipo de usuario (JSON)",14)+field("fev-revenue","Concepto de recaudo",5)+'<label class="field">Documento del recaudo<select class="input" id="fev-doc"><option>JSON</option><option>XML</option></select></label><label class="field">Código CUPS (si aplica)<input class="input" id="fev-cups" maxlength="20"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-check">Validar combinación</button></div>')+
   card("Cargar FEV XML y RIPS JSON",note("Selecciona la cobertura y modalidad de pago del XML en los campos superiores. Se contrasta el número de factura de una FEV y se revisa el tipo de usuario y el concepto de recaudo de los servicios del JSON cuando están disponibles. NC/ND requieren revisión adicional.")+'<div class="form-grid"><label class="field" data-file-zone>Archivo RIPS JSON<input class="input" type="file" id="fev-json" accept=".json,application/json"></label><label class="field" data-file-zone>Factura electrónica XML<input class="input" type="file" id="fev-xml" accept=".xml,text/xml,application/xml"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-files">Prevalidar archivos</button><button type="button" class="btn" id="fev-clear">Limpiar archivos y resultados</button></div><div id="fev-results" aria-live="polite"></div>')+
+  card("Corrector local de RIPS JSON · sin envío",'<div id="fev-editor"></div>')+
   card("Validaciones cruzadas entre documentos (FEV/NC/ND/RIPS)",note("X: combinación permitida; —: combinación no permitida. † Cobertura 01 sujeta a deshabilitación. Consulta las excepciones del micrositio oficial.")+matrixHtml()+note("* Concepto de recaudo 04 exclusivo del XML; la matriz de SISPRO también marca la celda 16/01 con un asterisco, por lo que requiere verificación. ** No aplica a grupos 8902 y 8903. *** No aplica a régimen subsidiado."))+
   card("Envío y radicación",note("Flujo oficial: obtener XML y JSON, validar mediante el MUV y obtener el CUV real, luego radicar ante EPS SURA con sus soportes. Esta página no está conectada al MUV: no envía, no obtiene CUV ni radica automáticamente. Utiliza el validador autorizado y registra el número de radicado en el módulo existente.")+'<div class="actions"><a class="btn" href="'+source+'" target="_blank" rel="noopener noreferrer">Consultar MUV oficial</a><a class="btn" href="#radicacion">Ir a Radicación</a></div>');
+  correctionEditor(root);
   const q=id=>root.querySelector("#fev-"+id),v=id=>q(id).value;
   q("check").onclick=async()=>{if(!await permitted(root))return;show(root,check(v("cover"),v("pay"),v("user"),v("revenue"),v("doc"),v("cups")),"Solo se revisa la combinación seleccionada. No equivale al CUV.");Workspace.record("Prevalidación de combinación FEV-RIPS");};
   q("files").onclick=async()=>{
