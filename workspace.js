@@ -1,6 +1,6 @@
 "use strict";
 const Workspace=(()=>{
- const sections={inicio:"Inicio",excel:"Herramientas de Excel",validacion:"Validación de bases",facturacion:"Facturación",radicacion:"Radicación",glosas:"Glosas",devoluciones:"Devoluciones",pagos:"Conciliación de pagos",autorizaciones:"Autorizaciones",indicadores:"Indicadores",historial:"Historial de actividades",configuracion:"Configuración"};
+ const sections={inicio:"Inicio",fevrips:"RIPS y SISPRO",excel:"Herramientas de Excel",validacion:"Validación de bases",facturacion:"Facturación",radicacion:"Radicación",glosas:"Glosas",devoluciones:"Devoluciones",pagos:"Conciliación de pagos",autorizaciones:"Autorizaciones",indicadores:"Indicadores",historial:"Historial de actividades",configuracion:"Configuración"};
  const schemas={
  facturacion:{fields:["Factura","Fecha","Valor","Estado","Observación"],states:["Pendiente","Facturada","Anulada"],money:2},
  radicacion:{fields:["Factura","Fecha","Número de radicado","Estado","Observación"],states:["Pendiente","Radicada","Devuelta"]},
@@ -12,7 +12,7 @@ const Workspace=(()=>{
  const ledger=Object.fromEntries(Object.keys(schemas).map(k=>[k,[]]));
  const log=[],books=[];let output=null,template=null,excelMode="trim",activeRoot=null;
  const record=(action,count=0)=>{log.unshift([new Date().toLocaleString("es-CO",{timeZone:"America/Bogota"}),action,String(count)]);if(log.length>1000)log.pop();};
- const allowed=k=>k==="inicio"||(["excel","validacion","indicadores","historial","configuracion"].includes(k)||Object.hasOwn(schemas,k))&&Portal.canCross;
+ const allowed=k=>k==="inicio"||(["fevrips","excel","validacion","indicadores","historial","configuracion"].includes(k)||Object.hasOwn(schemas,k))&&Portal.canCross;
  const q=(root,id)=>root.querySelector("#"+id);
  const panel=(title,body)=>'<section class="section panel form-card"><h2>'+esc(title)+'</h2>'+body+'</section>';
  const action=(id,label,primary=false)=>'<button type="button" class="btn '+(primary?"primary":"")+'" id="'+id+'">'+esc(label)+'</button>';
@@ -78,7 +78,133 @@ const Workspace=(()=>{
  }
  function dashboard(root,k){const cards=Object.entries(schemas).map(([id,s])=>{const data=ledger[id],amount=s.money!==undefined?data.reduce((n,r)=>n+(Number.isFinite(money(r[s.money]))?money(r[s.money]):0),0):null;return '<a class="metric blue" href="#'+id+'"><strong class="metric-value">'+data.length+'</strong><span class="metric-name">'+esc(sections[id])+'</span>'+(amount!==null?'<small>'+esc(format(amount))+'</small>':"")+'</a>';});root.innerHTML=panel(k==="inicio"?"Bienvenido":"Indicadores de la sesión",info(localNote)+(Portal.canCross?'<div class="summary">'+cards.join("")+'</div>':'<a class="btn primary" href="#consulta">Consultar pacientes</a>')+(Portal.canCross?'<div class="actions"><a class="btn primary" href="#cruce">Cruce de bases</a><a class="btn" href="#excel">Herramientas de Excel</a></div>':""));}
  function settings(root){root.innerHTML=panel("Plantillas de cruce",info("Guarda únicamente la configuración de columnas de las dos bases actuales. Puedes descargar la plantilla y reutilizarla después. No contiene filas de pacientes.")+action("ws-save","Guardar configuración")+action("ws-restore","Aplicar configuración")+action("ws-forget","Eliminar plantilla")+action("ws-template-export","Descargar plantilla")+field("Importar plantilla JSON",input("ws-template-import","file",'accept=".json,application/json"'))+info("Las nuevas versiones se detectan sin recargar automáticamente, para proteger tu trabajo."));q(root,"ws-save").onclick=async()=>{if(!await permitted(root))return;try{if(!bases.every(Boolean))throw Error("Carga las dos bases.");E.checkConfig(bases,cfg);template={headers:bases.map(b=>[...b.headers]),cfg:structuredClone(cfg)};record("Guardar plantilla");notify("Plantilla guardada durante esta sesión.");}catch(e){notify(e.message);}};q(root,"ws-restore").onclick=async()=>{if(!await permitted(root))return;if(!template||!bases.every(Boolean)||JSON.stringify(template.headers)!==JSON.stringify(bases.map(b=>b.headers)))return notify("Carga bases con los mismos encabezados de la plantilla.");cfg=structuredClone(template.cfg);groups=null;visible=[];location.hash="#cruce";};q(root,"ws-forget").onclick=()=>{template=null;notify("Plantilla retirada.");};q(root,"ws-template-export").onclick=async()=>{if(!await permitted(root,"exportacion")||!Portal.canExport)return;if(!template)return notify("Guarda primero una configuración.");const blob=new Blob([JSON.stringify({version:1,...template},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="plantilla_cruce.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};q(root,"ws-template-export").hidden=!Portal.canExport;q(root,"ws-template-import").onchange=async e=>{const f=e.target.files[0];if(!f||!await permitted(root))return;try{if(f.size>250000)throw Error("Plantilla demasiado grande.");const x=JSON.parse(await f.text());if(!root.isConnected)return;if(x.version!==1||!Array.isArray(x.headers)||x.headers.length!==2||x.headers.some(h=>!Array.isArray(h)||h.length>512||h.some(v=>typeof v!=="string"))||!Array.isArray(x.cfg?.keys)||!Array.isArray(x.cfg?.fields))throw Error("Formato de plantilla inválido.");E.checkConfig(x.headers.map(headers=>({headers})),x.cfg);template={headers:x.headers,cfg:{keys:x.cfg.keys.map(p=>({a:p.a,b:p.b})),fields:x.cfg.fields.map(p=>({a:p.a,b:p.b,mode:p.mode}))}};notify("Plantilla importada. Carga las bases correspondientes y aplícala.");}catch(e){notify(e.message);}};}
- function render(root,k){if(!allowed(k))return;if(k==="inicio"||k==="indicadores")return dashboard(root,k);if(k==="excel"||k==="validacion")return renderExcel(root,k==="validacion");if(Object.hasOwn(schemas,k))return renderLedger(root,k);if(k==="historial"){root.innerHTML=panel("Actividades de esta sesión",info("Historial temporal de esta pestaña, no es un registro de auditoría central.")+exportButtons()+table(["Fecha y hora","Operación","Cantidad"],log));exports(root,()=>[["Fecha y hora","Operación","Cantidad"],...log],"historial");return;}if(k==="configuracion")settings(root);}
+ function render(root,k){if(!allowed(k))return;if(k==="fevrips")return FevRips.render(root);if(k==="inicio"||k==="indicadores")return dashboard(root,k);if(k==="excel"||k==="validacion")return renderExcel(root,k==="validacion");if(Object.hasOwn(schemas,k))return renderLedger(root,k);if(k==="historial"){root.innerHTML=panel("Actividades de esta sesión",info("Historial temporal de esta pestaña, no es un registro de auditoría central.")+exportButtons()+table(["Fecha y hora","Operación","Cantidad"],log));exports(root,()=>[["Fecha y hora","Operación","Cantidad"],...log],"historial");return;}if(k==="configuracion")settings(root);}
  function startUpdates(version){let shown=false;const check=async()=>{if(shown||document.hidden)return;try{const r=await fetch(new URL("index.html?check="+Date.now(),location.href),{cache:"no-store"});if(!r.ok)return;const doc=new DOMParser().parseFromString(await r.text(),"text/html"),next=doc.querySelector('meta[name="portal-version"]')?.content;if(!next||next===version)return;shown=true;const b=document.createElement("button");b.type="button";b.className="btn";b.textContent="Nueva versión disponible";b.onclick=()=>{if(confirm("Exporta primero tus archivos. ¿Actualizar y perder los datos temporales de esta pestaña?"))location.reload();};document.querySelector(".topbar").append(b);}catch{}};setInterval(check,60000);window.addEventListener("focus",check);}
  return {sections,allowed,render,record,startUpdates};
+})();
+
+/* Prevalidación local de la matriz publicada por SISPRO, consultada 06-12-2026.
+   No sustituye el MUV, no transmite archivos ni genera códigos CUV. */
+const FevRips=(()=>{
+ const source="https://www.sispro.gov.co/central-financiamiento/Pages/facturacion-electronica.aspx";
+ const matrix={
+  1:[[1,2,3,4],[1,2,3,4],[1,2,4,5]],
+  2:[[4],[1,2,3,4],[1,2,5]],
+  3:[[],[],[]],
+  4:[[1,4],[9],[5]],
+  5:[[1,2,3,4],[8],[4,5]],
+  6:[[1,4],[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[1,5]],
+  7:[[1,3,4],[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[1,5]],
+  8:[[4],[5],[5]],
+  9:[[4],[7],[5]],
+  10:[[1,2,3,4],[10],[3,4,5]],
+  11:[[1,2,3,4],[11],[3,4,5]],
+  12:[[1,4],[12],[3,4,5]],
+  13:[[1,2,3,4],[4,5,10,12,14],[2,3,4,5]],
+  14:[[1,2,3,4],[6],[4,5]],
+  15:[[1,4],[10],[4,5]],
+  16:[[1,2,3,4],[1,2,3],[1,2,4,5]],
+  17:[[1,2,3,4],[3],[1,2,4,5]]
+ };
+ const code=(x,max)=>/^\d{1,2}$/.test(String(x??"").trim())&&Number(x)>=1&&Number(x)<=max?Number(x):null;
+ const two=x=>String(x).padStart(2,"0");
+ const opts=n=>'<option value="">Seleccionar</option>'+Array.from({length:n},(_,i)=>'<option value="'+(i+1)+'">'+two(i+1)+(n===17&&i===0?' · sujeto a deshabilitación':'')+'</option>').join("");
+ const field=(id,title,n)=>'<label class="field">'+title+'<select class="input" id="'+id+'">'+opts(n)+'</select></label>';
+ const note=s=>'<p class="note">'+esc(s)+'</p>';
+ const card=(title,body)=>'<section class="section panel form-card"><h2>'+esc(title)+'</h2>'+body+'</section>';
+ function check(c,p,u,r,doc,cups){
+  const results=[];
+  const add=(status,msg)=>results.push({status,msg});
+  c=code(c,17);p=code(p,4);u=code(u,14);r=code(r,5);
+  if(!c){add("Revisar","Cobertura ausente o no asignada.");return results;}
+  const row=matrix[c];
+  for(const [value,list,name] of [[p,row[0],"Modalidad de pago"],[u,row[1],"Tipo de usuario"],[r,row[2],"Concepto de recaudo"]]){
+   if(value===null)add("Revisar",name+": falta código válido.");
+   else if(!list.includes(value))add("Rechazo previsto",name+" "+two(value)+" no permitido para cobertura "+two(c)+".");
+  }
+  if(c===1)add("Revisar","Cobertura 01: SISPRO anunció su próxima deshabilitación; revisar 16 o 17 según corresponda.");
+  if(r===4&&doc==="JSON")add("Rechazo previsto","Concepto 04 exclusivo del XML, no del RIPS JSON.");
+  if(c===16&&r===1)add("Revisar","La celda 16/01 está marcada con asterisco en SISPRO; verificar la nota oficial vigente.");
+  if(c===16&&r===2){
+   if(/^(8902|8903)/.test(String(cups??"")))add("Rechazo previsto","Cobertura 16 y recaudo 02 no aplican a grupos 8902 y 8903.");
+   else if(!cups)add("Revisar","Verificar si la tecnología pertenece a 8902 o 8903 (cobertura 16/recaudo 02).");
+  }
+  if(c===17&&r===2)add("Revisar","Cobertura 17/recaudo 02: no aplica al régimen subsidiado; confirmar régimen.");
+  return results;
+ }
+ function matrixHtml(){
+  const headers=n=>Array.from({length:n},(_,i)=>'<th scope="col">'+two(i+1)+'</th>').join("");
+  const cells=(row,n,c,g)=>Array.from({length:n},(_,i)=>{
+   const yes=row.includes(i+1),mark=g===2?(c===16&&i===0?'*':c===16&&i===1?'**':c===17&&i===1?'***':i===3&&yes?'*':''):'';
+   return '<td style="text-align:center;'+(yes?'background:#e2edff;color:#174b87;font-weight:700':'')+'">'+(yes?'X'+mark:'—')+'</td>';
+  }).join("");
+  return '<div style="overflow:auto;max-width:100%"><table style="border-collapse:collapse;min-width:1060px;width:100%"><thead><tr><th rowspan="2" scope="col">Cobertura</th><th colspan="4" scope="colgroup">XML · Modalidad de pago</th><th colspan="14" scope="colgroup">JSON · Tipo de usuario</th><th colspan="5" scope="colgroup">JSON/XML · Recaudo</th></tr><tr>'+headers(4)+headers(14)+headers(5)+'</tr></thead><tbody>'+Object.entries(matrix).map(([c,row])=>'<tr><th scope="row">'+two(c)+(Number(c)===1?' †':'')+'</th>'+cells(row[0],4,+c,0)+cells(row[1],14,+c,1)+cells(row[2],5,+c,2)+'</tr>').join("")+'</tbody></table></div>';
+ }
+ const permitted=async root=>root.isConnected&&await Portal.authorize("cruce")&&root.isConnected;
+ function show(root,issues,passMsg){
+  const n=issues.filter(x=>x.status==="Rechazo previsto").length,review=issues.length-n;
+  const out=root.querySelector("#fev-results");
+  out.innerHTML='<h3 role="status">'+(n?n+" posibles rechazos":review?"Requiere revisión":"Sin hallazgos en las comprobaciones realizadas")+'</h3>'+note(passMsg)+(issues.length?'<ul>'+issues.slice(0,150).map(x=>'<li><strong>'+esc(x.status)+'</strong> · '+esc(x.msg)+'</li>').join("")+'</ul>':'')+(issues.length>150?note("Se muestran los primeros 150 de "+issues.length+" hallazgos. Corrige y vuelve a validar."):"");
+ }
+ const limit=25*1024*1024;
+ async function read(file){
+  if(!file||file.size>limit)throw Error("Selecciona un archivo de hasta 25 MB.");
+  return file.text();
+ }
+ function xmlInvoice(raw){
+  if(/<!DOCTYPE/i.test(raw))throw Error("XML con DOCTYPE no permitido.");
+  const x=new DOMParser().parseFromString(raw,"application/xml");
+  if(x.getElementsByTagName("parsererror").length||x.getElementsByTagNameNS("*","parsererror").length)throw Error("XML inválido.");
+  let node=x.documentElement;
+  if(node.localName==="AttachedDocument"){
+   const embedded=[...node.getElementsByTagNameNS("*","Description")].map(e=>e.textContent.trim()).find(s=>/^<\?xml|^<(?:[\w.-]+:)?(?:Invoice|CreditNote|DebitNote)\b/.test(s));
+   if(!embedded)throw Error("No se pudo localizar la factura XML incluida en AttachedDocument.");
+   return xmlInvoice(embedded);
+  }
+  if(!["Invoice","CreditNote","DebitNote"].includes(node.localName))throw Error("El XML no es una FEV, NC o ND reconocible.");
+  const id=[...node.children].find(el=>el.localName==="ID")?.textContent.trim();
+  return {id,kind:node.localName};
+ }
+ function render(root){
+  root.innerHTML=card("Prevalidación FEV-RIPS",note("Matriz oficial consultada el 6 de diciembre de 2026. Los archivos se leen localmente en esta pestaña. El resultado NO es una validación oficial del Ministerio ni una radicación.")+'<p><a href="'+source+'" target="_blank" rel="noopener noreferrer">Abrir SISPRO: matriz, manuales y validador oficial</a></p><div class="form-grid">'+field("fev-cover","Cobertura o plan de beneficio",17)+field("fev-pay","Modalidad de pago (XML)",4)+field("fev-user","Tipo de usuario (JSON)",14)+field("fev-revenue","Concepto de recaudo",5)+'<label class="field">Documento del recaudo<select class="input" id="fev-doc"><option>JSON</option><option>XML</option></select></label><label class="field">Código CUPS (si aplica)<input class="input" id="fev-cups" maxlength="20"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-check">Validar combinación</button></div>')+
+  card("Cargar FEV XML y RIPS JSON",note("Selecciona la cobertura y modalidad de pago del XML en los campos superiores. Se contrasta el número de factura de una FEV y se revisa el tipo de usuario y el concepto de recaudo de los servicios del JSON cuando están disponibles. NC/ND requieren revisión adicional.")+'<div class="form-grid"><label class="field" data-file-zone>Archivo RIPS JSON<input class="input" type="file" id="fev-json" accept=".json,application/json"></label><label class="field" data-file-zone>Factura electrónica XML<input class="input" type="file" id="fev-xml" accept=".xml,text/xml,application/xml"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-files">Prevalidar archivos</button><button type="button" class="btn" id="fev-clear">Limpiar archivos y resultados</button></div><div id="fev-results" aria-live="polite"></div>')+
+  card("Validaciones cruzadas entre documentos (FEV/NC/ND/RIPS)",note("X: combinación permitida; —: combinación no permitida. † Cobertura 01 sujeta a deshabilitación. Consulta las excepciones del micrositio oficial.")+matrixHtml()+note("* Concepto de recaudo 04 exclusivo del XML; la matriz de SISPRO también marca la celda 16/01 con un asterisco, por lo que requiere verificación. ** No aplica a grupos 8902 y 8903. *** No aplica a régimen subsidiado."))+
+  card("Envío y radicación",note("Flujo oficial: obtener XML y JSON, validar mediante el MUV y obtener el CUV real, luego radicar ante EPS SURA con sus soportes. Esta página no está conectada al MUV: no envía, no obtiene CUV ni radica automáticamente. Utiliza el validador autorizado y registra el número de radicado en el módulo existente.")+'<div class="actions"><a class="btn" href="'+source+'" target="_blank" rel="noopener noreferrer">Consultar MUV oficial</a><a class="btn" href="#radicacion">Ir a Radicación</a></div>');
+  const q=id=>root.querySelector("#fev-"+id),v=id=>q(id).value;
+  q("check").onclick=async()=>{if(!await permitted(root))return;show(root,check(v("cover"),v("pay"),v("user"),v("revenue"),v("doc"),v("cups")),"Solo se revisa la combinación seleccionada. No equivale al CUV.");Workspace.record("Prevalidación de combinación FEV-RIPS");};
+  q("files").onclick=async()=>{
+   if(!await permitted(root))return;
+   const button=q("files");button.disabled=true;
+   try{
+    const [jraw,xraw]=await Promise.all([read(q("json").files[0]),read(q("xml").files[0])]);
+    if(!root.isConnected)return;
+    const data=JSON.parse(jraw),xml=xmlInvoice(xraw),issues=[];
+    if(!data||!Array.isArray(data.usuarios)||!data.usuarios.length)throw Error("JSON sin arreglo de usuarios con registros. No se ha validado su esquema completo.");
+    const add=(status,msg)=>issues.push({status,msg});
+    if(xml.kind==="Invoice"){
+     if(!xml.id||typeof data.numFactura!=="string"||!data.numFactura.trim())add("Revisar","Falta número de factura en el XML o JSON.");
+     else if(xml.id!==data.numFactura.trim())add("Rechazo previsto","El número de factura no coincide en XML y JSON.");
+    }else add("Revisar","NC/ND: verificar referencia a factura y tipo de nota con el MUV.");
+    let count=0;
+    for(const [i,u] of data.usuarios.entries()){
+     if(!u||typeof u!=="object"){add("Revisar","Usuario "+(i+1)+": estructura inválida.");continue;}
+     const arrays=Object.values(u.servicios||{}).filter(Array.isArray);
+     let records=0;
+     for(const arr of arrays)for(const item of arr){
+      records++;count++;
+      const results=check(v("cover"),v("pay"),u.tipoUsuario,item?.conceptoRecaudo,"JSON",item?.codConsulta||item?.codProcedimiento||"");
+      for(const result of results)issues.push({status:result.status,msg:"Usuario "+(i+1)+", servicio "+records+": "+result.msg});
+     }
+     if(!records){
+      add("Revisar","Usuario "+(i+1)+": no se encontraron servicios para revisar.");
+      for(const result of check(v("cover"),v("pay"),u.tipoUsuario,null,"JSON",""))issues.push({status:result.status,msg:"Usuario "+(i+1)+": "+result.msg});
+     }
+    }
+    show(root,issues,data.usuarios.length+" usuarios y "+count+" servicios revisados. No se valida el esquema íntegro ni la firma del XML. Los códigos de cobertura y modalidad son los seleccionados manualmente.");
+    Workspace.record("Prevalidación local FEV-RIPS",count);
+   }catch(err){if(root.isConnected)show(root,[{status:"Revisar",msg:err instanceof SyntaxError?"JSON inválido.":err.message}],"No se completó la revisión.");}finally{button.disabled=false;}
+  };
+  q("clear").onclick=()=>{q("json").value="";q("xml").value="";q("results").replaceChildren();};
+ }
+ return {render,check};
 })();
