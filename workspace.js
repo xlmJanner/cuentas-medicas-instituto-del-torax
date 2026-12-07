@@ -176,7 +176,7 @@ const FevRips=(()=>{
   '<p id="fix-status" role="status"></p><div id="fix-work" hidden><div class="actions"><button type="button" class="btn primary" id="fix-check">Validar borrador</button></div>'+
   note("Para revisar la matriz, selecciona la cobertura y modalidad de pago reales en los campos superiores. El XML es opcional. Las sugerencias no autorizan cambios de datos clínicos o financieros.")+
   '<label class="field">Filtrar hallazgos<input class="input" id="fix-filter" placeholder="Documento del paciente, campo o error"></label><div id="fix-issues"></div>'+
-  '<h3>Editar cualquier campo del JSON</h3>'+note("Selecciona un hallazgo o escribe su ruta JSON Pointer (ej.: /usuarios/0/tipoUsuario). Escribe el valor como JSON: texto entre comillas, número sin comillas, null cuando corresponda. Los índices empiezan en 0.")+
+  '<h3>Corrección automática</h3>'+note("Los formatos inequívocos se proponen automáticamente. Cuando un código cambia de significado, elige una opción por grupo solo después de verificar los soportes de todos los registros afectados.")+'<div id="fix-auto-list" style="overflow:auto"></div><label><input type="checkbox" id="fix-auto-confirm"> Verifiqué los soportes reales de todos los registros para los cambios de código seleccionados.</label><div class="actions"><button type="button" class="btn primary" id="fix-auto-apply" disabled>Aplicar solamente</button><button type="button" class="btn" disabled title="Integración MUV pendiente">Aplicar y enviar (no disponible)</button></div>'+note("Aplicar solamente modifica el borrador, vuelve a revisarlo y permite descargarlo. Aplicar y enviar requiere la conexión oficial al MUV.")+'<h3>Editar cualquier campo del JSON</h3>'+note("Selecciona un hallazgo o escribe su ruta JSON Pointer (ej.: /usuarios/0/tipoUsuario). Escribe el valor como JSON: texto entre comillas, número sin comillas, null cuando corresponda. Los índices empiezan en 0.")+
   '<div class="form-grid"><label class="field">Ruta del campo<input class="input" id="fix-path" autocomplete="off"></label><label class="field">Nuevo valor JSON<input class="input" id="fix-value" autocomplete="off"></label></div>'+
   '<label class="field" id="fix-options-wrap" hidden>Elegir código compatible<select class="input" id="fix-options"><option value="">Seleccionar código</option></select></label><label class="field">Motivo de corrección (sin datos personales)<input class="input" id="fix-reason" maxlength="180"></label>'+
   '<label><input type="checkbox" id="fix-confirm"> Confirmo que el valor coincide con los soportes reales.</label><div class="actions"><button type="button" class="btn primary" id="fix-apply">Aplicar a este campo</button><button type="button" class="btn" id="fix-batch">Corregir hallazgos equivalentes…</button></div>'+
@@ -243,13 +243,83 @@ const FevRips=(()=>{
    }
    return out;
   }
+
+  function autoPlan(data,hits){
+   const groups=new Map(),seen=new Set();
+   for(const hit of hits){
+    if(!hit.path||seen.has(hit.path))continue;
+    let item;try{item=locate(data,hit.path);}catch{continue;}
+    const key=item.key,old=item.value;
+    if(!["tipoUsuario","conceptoRecaudo","consecutivo"].includes(key))continue;
+    const choices=hit.choices||[];
+    let next=null;
+    if(key==="consecutivo"){
+     if(typeof old==="string"&&/^[1-9]\d*$/.test(old)&&Number.isSafeInteger(Number(old)))next=Number(old);
+     else continue;
+    }else{
+     const n=code(old,key==="tipoUsuario"?14:5);
+     if(n&&choices.includes(two(n))&&!eq(old,two(n)))next=two(n);
+     else if(!choices.length)continue;
+    }
+    const automatic=next!==null;
+    const id=JSON.stringify([key,item.exists,old,automatic?next:choices]);
+    if(!groups.has(id))groups.set(id,{key,old,exists:item.exists,automatic,next,choices,paths:[]});
+    groups.get(id).paths.push(hit.path);seen.add(hit.path);
+   }
+   return [...groups.values()];
+  }
+  let autoGroups=[],autoDraft=null,autoCover="",autoPay="";
+  function drawAuto(){
+   autoDraft=draft;autoCover=val("cover");autoPay=val("pay");
+   autoGroups=draft?autoPlan(draft,issues):[];
+   const target=e("auto-list");target.replaceChildren();e("auto-confirm").checked=false;
+   if(!autoGroups.length){target.textContent="No hay correcciones automáticas propuestas. Los demás hallazgos requieren revisión manual.";e("auto-apply").disabled=true;return;}
+   const table=document.createElement("table"),head=document.createElement("thead"),body=document.createElement("tbody");
+   head.innerHTML="<tr><th>Campo</th><th>Valor actual</th><th>Corrección propuesta</th><th>Registros</th></tr>";table.append(head,body);
+   for(const [i,g] of autoGroups.entries()){
+    const tr=document.createElement("tr");
+    const td=t=>{const el=document.createElement("td");el.textContent=t;tr.append(el);return el;};
+    td(g.key);td(g.exists?JSON.stringify(g.old):"(ausente)");
+    const cell=td("");
+    if(g.automatic){
+     const label=document.createElement("label"),box=document.createElement("input");box.type="checkbox";box.checked=true;box.id="fix-auto-choice-"+i;label.append(box,document.createTextNode(" "+JSON.stringify(g.next)+" · mismo valor, formato corregido"));cell.append(label);
+    }else{
+     const select=document.createElement("select");select.className="input";select.id="fix-auto-choice-"+i;select.append(new Option("No modificar / revisar soportes",""),...g.choices.map(v=>new Option(v,v)));cell.append(select);
+    }
+    const last=td(String(g.paths.length)),detail=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Ver rutas";detail.append(summary);
+    const paths=document.createElement("p");paths.textContent=g.paths.slice(0,30).join(" · ")+(g.paths.length>30?" · y "+(g.paths.length-30)+" más":"");detail.append(paths);last.append(detail);body.append(tr);
+   }
+   target.append(table);
+   e("auto-apply").disabled=false;
+  }
+  e("auto-apply").onclick=async()=>{
+   if(!await permit()||!draft)return;
+   try{
+    if(autoDraft!==draft||autoCover!==val("cover")||autoPay!==val("pay"))throw Error("Los datos de validación cambiaron. Pulsa Validar borrador para actualizar las propuestas.");
+    if(e("raw").value!==pretty(draft))throw Error("Aplica primero los cambios pendientes del editor avanzado.");
+    const plan=[];
+    for(const [i,g] of autoGroups.entries()){
+     const control=document.getElementById("fix-auto-choice-"+i);
+     const value=g.automatic?(control.checked?g.next:null):(control.value||null);
+     if(value===null)continue;
+     if(!g.automatic&&!g.choices.includes(value))throw Error("Código fuera de las opciones permitidas.");
+     for(const path of g.paths){const current=locate(draft,path);if(current.exists!==g.exists||!eq(current.value,g.old))throw Error("El campo cambió; vuelve a validar.");plan.push({path,value,semantic:!g.automatic});}
+    }
+    if(!plan.length)throw Error("Selecciona al menos una corrección.");
+    if(plan.some(x=>x.semantic)&&!e("auto-confirm").checked)throw Error("Confirma que los códigos elegidos corresponden a TODOS los soportes de los registros afectados.");
+    if(!confirm("Aplicar "+plan.length+" correcciones al borrador local. No se enviará a SISPRO. ¿Continuar?"))return;
+    const next=structuredClone(draft);for(const x of plan)write(next,x.path,x.value);parse(pretty(next));
+    record(next,"Aplicar solamente · "+plan.length+" campos",plan.some(x=>x.semantic)?"Códigos confirmados por el operador y formatos normalizados":"Normalización de formato sin cambiar el significado");
+   }catch(err){status(err.message);}
+  };
+
   async function validate(){
-   if(!draft){issues=[];draw();return;}
+   if(!draft){issues=[];draw();drawAuto();return;}
    const id=++seq,current=draft,cover=val("cover"),pay=val("pay");
    const out=scan(current,cover,pay),file=root.querySelector("#fev-xml")?.files[0];
    if(file){try{const xml=xmlInvoice(await read(file));if(xml.kind==="Invoice"&&xml.id!==current.numFactura)add(out,"/numFactura","Número de factura distinto del XML. Verifica el documento correcto antes de cambiarlo.","Posible rechazo");else if(xml.kind!=="Invoice")add(out,"","NC/ND: la referencia a la factura requiere revisión independiente.");}catch(err){add(out,"","No se pudo revisar XML: "+err.message);}}
    if(id!==seq||draft!==current||!root.isConnected)return;
-   issues=out;draw();status(out.length?(out.length>=20000?"Al menos ":"")+out.length+" hallazgos locales. No equivale a la respuesta del MUV.":"Sin hallazgos en estas comprobaciones limitadas. No es validación oficial.");
+   issues=out;draw();drawAuto();status(out.length?(out.length>=20000?"Al menos ":"")+out.length+" hallazgos locales. No equivale a la respuesta del MUV.":"Sin hallazgos en estas comprobaciones limitadas. No es validación oficial.");
   }
   function draw(){
    const patient=x=>{const m=x.path.match(/^\/usuarios\/(\d+)(?:\/|$)/);return m?String(draft?.usuarios?.[Number(m[1])]?.numDocumentoIdentificacion??""):"";};
@@ -262,7 +332,7 @@ const FevRips=(()=>{
    e("history").innerHTML=history.length?'<ol>'+history.slice().reverse().map(h=>'<li>'+esc(h.label+" · "+h.reason)+'</li>').join("")+'</ol>':note("Sin cambios aplicados.");
    e("undo").disabled=!history.length;e("reset").disabled=!loaded;e("download").disabled=!draft||rawInvalid;
   }
-  function refresh(){e("raw").value=draft?pretty(draft):original;e("options-wrap").hidden=true;draw();}
+  function refresh(){e("raw").value=draft?pretty(draft):original;e("options-wrap").hidden=true;e("auto-apply").disabled=true;e("auto-list").replaceChildren();autoDraft=null;draw();}
   function record(next,label,reason){
    if(history.length>=20)throw Error("Límite de 20 cambios por sesión; descarga y vuelve a cargar el borrador si necesitas continuar.");
    history.push({before:draft,invalid:rawInvalid,raw:e("raw").value,label,reason});draft=next;rawInvalid=false;e("confirm").checked=false;refresh();validate();Workspace.record("Corrección local de RIPS",1);
@@ -278,12 +348,14 @@ const FevRips=(()=>{
    }catch(err){status(err.message);}
   }
   e("load").onclick=()=>load(e("file").files[0]);
+  e("file").onchange=()=>{if(e("file").files[0])load(e("file").files[0]);};
   e("reuse").onclick=()=>load(root.querySelector("#fev-json")?.files[0]);
   e("filter").oninput=draw;
   e("options").onchange=()=>{if(e("options").value)e("value").value=JSON.stringify(e("options").value);e("confirm").checked=false;};
   e("path").oninput=()=>{e("options-wrap").hidden=true;e("confirm").checked=false;};
   e("value").oninput=()=>{e("confirm").checked=false;};
   e("check").onclick=async()=>{if(await permit())await validate();};
+  for(const id of ["cover","pay"]){root.querySelector("#fev-"+id).addEventListener("change",()=>{e("auto-apply").disabled=true;if(draft)status("Cambió la cobertura o modalidad de pago. Pulsa Validar borrador para recalcular las propuestas.");});}
   e("apply").onclick=async()=>{
    if(!await permit()||!draft)return;
    try{
