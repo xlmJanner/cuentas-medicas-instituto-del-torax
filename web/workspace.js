@@ -163,14 +163,17 @@ const FevRips=(()=>{
   }
   if(!["Invoice","CreditNote","DebitNote"].includes(node.localName))throw Error("El XML no es una FEV, NC o ND reconocible.");
   const id=[...node.children].find(el=>el.localName==="ID")?.textContent.trim();
-  return {id,kind:node.localName};
+  const elements=[...node.getElementsByTagNameNS("*","Value")];
+  const single=scheme=>{const codes=[...new Set(elements.filter(el=>el.getAttribute("schemeName")===scheme).map(el=>code(el.getAttribute("schemeID"),scheme==="salud_cobertura.gc"?17:4)).filter(Boolean))];return codes.length===1?codes[0]:null;};
+  const revenues=[...node.getElementsByTagNameNS("*","Amount")].filter(el=>el.parentElement?.localName==="BillingReferenceLine"&&el.parentElement?.parentElement?.localName==="BillingReference").map(el=>code(el.getAttribute("currencyCodeListVersionID"),5)).filter(Boolean);
+  return {id,kind:node.localName,cover:single("salud_cobertura.gc"),pay:single("salud_modalidad_pago.gc"),revenues};
  }
 
  function correctionEditor(root){
   const host=root.querySelector("#fev-editor");
   const writable=Portal.canExport;
   if(!writable){host.innerHTML=note("La edición y descarga están disponibles para niveles 1 a 3. El nivel 4 conserva la prevalidación.");return;}
-  host.innerHTML=note("Modo exclusivamente local: corrige un borrador, confirma los datos contra los soportes reales y descarga otro archivo. No se envía nada a SISPRO ni se modifica el XML firmado.")+
+  host.innerHTML='<div id="fev-queue"></div><details style="margin-top:20px"><summary>Editor avanzado individual de RIPS</summary>'+note("Modo exclusivamente local: corrige un borrador, confirma los datos contra los soportes reales y descarga otro archivo. No se envía nada a SISPRO ni se modifica el XML firmado.")+
   '<div class="form-grid"><label class="field" data-file-zone>RIPS JSON a corregir<input type="file" class="input" id="fix-file" accept=".json,application/json"></label></div>'+
   '<div class="actions"><button type="button" class="btn" id="fix-load">Cargar JSON</button><button type="button" class="btn" id="fix-reuse">Usar JSON de prevalidación</button><button type="button" class="btn" id="fix-reset" disabled>Restaurar original</button><button type="button" class="btn" id="fix-undo" disabled>Deshacer último cambio</button><button type="button" class="btn" id="fix-close">Retirar archivo</button></div>'+
   '<p id="fix-status" role="status"></p><div id="fix-work" hidden><div class="actions"><button type="button" class="btn primary" id="fix-check">Validar borrador</button></div>'+
@@ -181,7 +184,7 @@ const FevRips=(()=>{
   '<label class="field" id="fix-options-wrap" hidden>Elegir código compatible<select class="input" id="fix-options"><option value="">Seleccionar código</option></select></label><label class="field">Motivo de corrección (sin datos personales)<input class="input" id="fix-reason" maxlength="180"></label>'+
   '<label><input type="checkbox" id="fix-confirm"> Confirmo que el valor coincide con los soportes reales.</label><div class="actions"><button type="button" class="btn primary" id="fix-apply">Aplicar a este campo</button><button type="button" class="btn" id="fix-batch">Corregir hallazgos equivalentes…</button></div>'+
   '<details><summary>Editor avanzado de JSON (incluye errores de sintaxis y campos no previstos)</summary>'+note("Edición manual de todo el contenido. Revisa los cambios antes de aplicarlos. No se modifica la factura electrónica.")+'<label class="field">Borrador JSON<textarea id="fix-raw" class="input" rows="14" spellcheck="false" autocomplete="off"></textarea></label><button type="button" class="btn" id="fix-raw-apply">Aplicar edición avanzada</button></details>'+
-  '<h3>Historial de cambios de esta pestaña</h3><div id="fix-history"></div><div class="actions"><button type="button" class="btn primary" id="fix-download">Descargar JSON corregido · sin enviar</button></div>'+note("El resultado no es un CUV ni una aprobación oficial. No se guarda en el servidor. Al salir o recargar se pierde este borrador; descarga antes de cerrar.")+'</div>';
+  '<h3>Historial de cambios de esta pestaña</h3><div id="fix-history"></div><div class="actions"><button type="button" class="btn primary" id="fix-download">Descargar JSON corregido · sin enviar</button></div>'+note("El resultado no es un CUV ni una aprobación oficial. No se guarda en el servidor. Al salir o recargar se pierde este borrador; descarga antes de cerrar.")+'</div></details>';
   const e=id=>host.querySelector("#fix-"+id), val=id=>root.querySelector("#fev-"+id)?.value||"";
   let original="",name="",draft=null,issues=[],history=[],seq=0,rawInvalid=false,loaded=false;
   const permit=async()=>root.isConnected&&Portal.canExport&&await Portal.authorize("exportacion")&&root.isConnected;
@@ -242,6 +245,93 @@ const FevRips=(()=>{
     }
    }
    return out;
+  }
+
+
+  function invoiceQueue(){
+   const zone=host.querySelector("#fev-queue"),entries=[];
+   let page=0,busy=false;
+   zone.innerHTML='<style>.rips-drop{display:flex;min-height:160px;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#eff4fa;border:2px dashed #c1d2e7;border-radius:10px;cursor:pointer;padding:24px;text-align:center}.rips-drop.drag{background:#d9eaff}.rips-queue-table{width:100%;border-collapse:collapse}.rips-queue-table th,.rips-queue-table td{padding:12px;border-bottom:1px solid #d9e3ef;text-align:left}.rips-queue-table th{background:#dce5ef;font-size:.8rem}.rips-state{display:inline-block;border-radius:18px;padding:5px 10px;font-size:.75rem;font-weight:700;background:#edf3fa;color:#275786}.rips-state.bad{background:#ffebeb;color:#a52222}.rips-state.good{background:#e5f8ee;color:#096443}.rips-queue-actions{display:flex;gap:5px;flex-wrap:wrap}.rips-queue-actions button{min-width:34px;padding:7px}.rips-dialog{width:min(680px,94vw);max-height:85vh;overflow:auto;background:white;color:#172b44;border:1px solid #c4d4e6;border-radius:14px;padding:22px}.rips-dialog::backdrop{background:#173b6880;backdrop-filter:blur(3px)}.rips-notice{padding:12px;border:1px solid #ecd587;background:#fff9e8;border-radius:8px;color:#80531d}</style>'+
+   '<label class="rips-drop" tabindex="0" data-file-zone>'+ic("upload")+'<strong>Seleccionar archivo JSON</strong><span>Arrastra o haz clic para seleccionar uno o varios archivos</span><input type="file" id="rq-files" accept=".json,application/json" multiple hidden></label>'+
+   '<p class="note">Los archivos permanecen únicamente en la memoria de esta pestaña. No se envían al servidor ni a SISPRO. Descarga antes de recargar o cambiar de sección.</p><p id="rq-msg" role="status"></p>'+
+   '<div class="section-heading"><h3>JSONs cargados</h3><label>Registros por página <select id="rq-size" class="input"><option>10</option><option>25</option><option>50</option></select></label></div>'+
+   '<div style="overflow:auto"><table class="rips-queue-table"><thead><tr><th>N° FACTURA</th><th>TIPO FACTURA</th><th>FECHA</th><th>USUARIO</th><th>ESTATUS</th><th>ACCIONES</th></tr></thead><tbody id="rq-rows"></tbody></table></div><div class="actions"><button class="btn" id="rq-prev">Anterior</button><span id="rq-page"></span><button class="btn" id="rq-next">Siguiente</button></div>'+
+   '<dialog class="rips-dialog" id="rq-modal" aria-labelledby="rq-title"><h2 id="rq-title">Soluciones disponibles</h2><div id="rq-body"></div><div class="actions"><button class="btn" id="rq-cancel">No aplicar</button><button class="btn primary" id="rq-apply">Aplicar sin enviar</button><button class="btn" disabled title="Integración MUV pendiente">Aplicar y re-enviar</button></div></dialog><input type="file" id="rq-xml" accept=".xml,text/xml,application/xml" hidden>';
+   const q=id=>zone.querySelector("#rq-"+id),msg=s=>q("msg").textContent=s;
+   const allow=async()=>root.isConnected&&await permit()&&root.isConnected;
+   const dl=(text,name,type)=>{const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
+   function inspect(row){
+    row.hits=row.data?scan(row.data,row.cover,row.pay):[{path:"",msg:"JSON inválido: "+row.parseError,kind:"Revisar",choices:[]}];
+    if(row.xml){
+     if(row.xml.kind==="Invoice"&&row.xml.id!==row.data?.numFactura)row.hits.push({path:"",msg:"El número del XML no coincide con el JSON. Adjunta la factura correcta.",kind:"Revisar",choices:[]});
+     if(row.xml.kind!=="Invoice")row.hits.push({path:"",msg:"NC/ND requiere verificar referencias.",kind:"Revisar",choices:[]});
+     for(const n of row.xml.revenues||[])if(row.cover&&matrix[Number(row.cover)]&&!matrix[Number(row.cover)][2].includes(n))row.hits.push({path:"",msg:"Posible CIN006 · XML: concepto de recaudo "+two(n)+" incompatible con cobertura "+two(Number(row.cover))+". Corregir en el facturador autorizado y adjuntar XML válido.",kind:"Error XML",choices:[]});
+    }
+    row.groups=row.data?autoPlan(row.data,row.hits):[];
+   }
+   function renderRows(){
+    const size=Number(q("size").value),pages=Math.max(1,Math.ceil(entries.length/size));page=Math.min(page,pages-1);
+    q("rows").replaceChildren();
+    for(const r of entries.slice(page*size,(page+1)*size)){
+     const tr=document.createElement("tr"),cell=t=>{const x=document.createElement("td");x.textContent=t;tr.append(x);return x;};
+     cell(String(r.data?.numFactura||r.name));cell(r.data?.tipoNota?String(r.data.tipoNota):"NORMAL");cell(r.date);cell(Portal.username);
+     const state=document.createElement("span");state.className="rips-state "+(r.hits.length?"bad":"good");state.textContent=r.hits.length?"REVISAR ("+r.hits.length+")":r.changed?"CORREGIDO LOCAL":"SIN HALLAZGOS LOCALES";cell("").append(state);
+     const actions=cell("");actions.className="rips-queue-actions";
+     const action=(icon,label,fn,disabled=false)=>{const b=document.createElement("button");b.type="button";b.className="btn";b.title=label;b.setAttribute("aria-label",label);b.innerHTML=ic(icon);b.disabled=disabled;b.onclick=fn;actions.append(b);};
+     action("alert","Ver errores y soluciones",()=>open(r));
+     action("settings","Soluciones disponibles",()=>open(r));
+     action("file","Adjuntar XML de esta factura",()=>{xmlRow=r;q("xml").value="";q("xml").click();});
+     action("download","Descargar JSON",async()=>{if(!await allow()||!entries.includes(r))return;if(r.hits.length&&!confirm("Hay hallazgos pendientes. ¿Descargar igualmente?"))return;dl(r.data?pretty(r.data):r.original,r.name.replace(/\.json$/i,"")+(r.changed?"_corregido":"")+".json","application/json");},!r.data);
+     action("trash","Eliminar de la lista",()=>{if(confirm("¿Retirar esta factura de la lista local?")){entries.splice(entries.indexOf(r),1);renderRows();}});
+     q("rows").append(tr);
+    }
+    if(!entries.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No hay JSONs cargados.";tr.append(td);q("rows").append(tr);}
+    q("page").textContent="Página "+(page+1)+" de "+pages+" · "+entries.length+" archivos";q("prev").disabled=page===0;q("next").disabled=page>=pages-1;
+   }
+   let active=null,xmlRow=null;
+   function open(r){
+    if(!entries.includes(r))return;
+    active=r;inspect(r);renderRows();
+    const body=q("body");body.replaceChildren();
+    const p=document.createElement("p");p.textContent="Factura "+String(r.data?.numFactura||r.name)+" · "+r.hits.length+" hallazgos locales.";body.append(p);
+    const context=document.createElement("div");context.className="form-grid";body.append(context);
+    for(const [key,label,n] of [["cover","Cobertura real",17],["pay","Modalidad de pago real",4]]){
+     const l=document.createElement("label");l.className="field";l.textContent=label;const s=document.createElement("select");s.className="input";s.innerHTML=opts(n);s.value=r[key]||"";s.disabled=!!r.xml?.[key];s.onchange=()=>{r[key]=s.value;open(r);};l.append(s);context.append(l);
+    }
+    const xmlInfo=document.createElement("p");xmlInfo.textContent=r.xml?"XML adjunto: "+r.xmlName:"Sin XML: las validaciones cruzadas son parciales. Adjunta el XML desde el listado.";body.append(xmlInfo);
+    const list=document.createElement("ul");list.style.maxHeight="180px";list.style.overflow="auto";for(const h of r.hits.slice(0,150)){const li=document.createElement("li");li.textContent=h.kind+" · "+h.msg+(h.path?" · "+h.path:"");list.append(li);}body.append(list);
+    if(r.hits.length>150){const more=document.createElement("p");more.textContent="Se muestran 150 de "+r.hits.length+" hallazgos.";body.append(more);}
+    const controls=[];
+    for(const g of r.groups){
+     const l=document.createElement("label");l.className="field";l.textContent=g.key+" · "+(g.exists?JSON.stringify(g.old):"ausente")+" · "+g.paths.length+" registros";
+     const select=document.createElement("select");select.className="input";select.append(new Option("No aplicar",""));
+     if(g.automatic){select.append(new Option("Normalizar a "+JSON.stringify(g.next),"auto"));select.value="auto";}
+     else for(const ch of g.choices)select.append(new Option(ch,ch));
+     l.append(select);const detail=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Ver registros afectados";detail.append(summary);const paths=document.createElement("p");paths.textContent=g.paths.slice(0,30).join(" · ")+(g.paths.length>30?" · y "+(g.paths.length-30)+" más":"");detail.append(paths);l.append(detail);body.append(l);controls.push({g,select});
+    }
+    const confirmLabel=document.createElement("label"),check=document.createElement("input");check.type="checkbox";confirmLabel.append(check,document.createTextNode(" Confirmo los soportes reales de todos los cambios de significado seleccionados."));body.append(confirmLabel);
+    const warning=document.createElement("p");warning.className="rips-notice";warning.textContent="Aplicar sin enviar modifica únicamente el JSON local. Los errores XML deben corregirse en el facturador de origen. No se altera la firma ni se genera CUV.";body.append(warning);
+    q("apply").disabled=!r.groups.length;
+    q("apply").onclick=async()=>{
+     if(!await allow()||active!==r||!entries.includes(r)||!q("modal").open)return;
+     try{
+      const plan=[];for(const {g,select} of controls){if(!select.value)continue;const value=g.automatic?g.next:select.value;if(!g.automatic&&!g.choices.includes(value))throw Error("Código no permitido.");for(const path of g.paths){const old=locate(r.data,path);if(old.exists!==g.exists||!eq(old.value,g.old))throw Error("Los datos cambiaron. Reabre la factura.");plan.push({path,value,semantic:!g.automatic});}}
+      if(!plan.length)throw Error("Selecciona al menos una corrección.");
+      if(plan.some(x=>x.semantic)&&!check.checked)throw Error("Confirma los soportes de los cambios de significado.");
+      const next=structuredClone(r.data);for(const x of plan)write(next,x.path,x.value);parse(pretty(next));r.data=next;r.changed=true;inspect(r);q("modal").close();renderRows();msg(plan.length+" campos corregidos. "+r.hits.length+" hallazgos pendientes. No enviado a SISPRO.");Workspace.record("Corrección local de factura RIPS",plan.length);
+     }catch(err){warning.textContent=err.message;}
+    };
+    if(!q("modal").open)q("modal").showModal();
+   }
+   q("cancel").onclick=()=>q("modal").close();
+   q("xml").onchange=async()=>{const r=xmlRow,file=q("xml").files[0];if(!r||!file||!await allow()||!entries.includes(r))return;try{const info=xmlInvoice(await read(file));if(!root.isConnected||!entries.includes(r))return;if(info.kind==="Invoice"&&info.id!==r.data?.numFactura)throw Error("El XML seleccionado no corresponde al número de factura del JSON.");r.xml=info;r.xmlName=file.name;if(info.cover)r.cover=String(info.cover);if(info.pay)r.pay=String(info.pay);inspect(r);renderRows();msg("XML adjuntado para revisión local.");open(r);}catch(err){msg(err.message);}};
+   q("files").onchange=async()=>{
+    if(busy)return;const files=[...q("files").files];q("files").value="";if(!files.length||!await allow()||busy)return;busy=true;q("files").disabled=true;
+    let last=null;
+    try{for(const file of files){if(!root.isConnected)return;if(entries.length>=50){msg("Límite de 50 archivos por pestaña.");break;}if(entries.reduce((n,r)=>n+r.bytes,0)+file.size>60*1024*1024){msg("Límite total de 60 MB de archivos originales por pestaña.");break;}try{const raw=await read(file);if(!root.isConnected)return;const r={name:file.name,original:raw,bytes:file.size,date:new Date().toLocaleString("es-CO"),data:null,cover:val("cover"),pay:val("pay"),changed:false};try{r.data=parse(raw);}catch(err){r.parseError=err.message;}inspect(r);entries.unshift(r);last=r;}catch(err){msg(file.name+": "+err.message);}}page=0;renderRows();if(last&&files.length===1&&last.hits.length)open(last);}finally{busy=false;q("files").disabled=false;}
+   };
+   zone.querySelector(".rips-drop").onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();q("files").click();}};
+   q("size").onchange=()=>{page=0;renderRows();};q("prev").onclick=()=>{page--;renderRows();};q("next").onclick=()=>{page++;renderRows();};renderRows();
   }
 
   function autoPlan(data,hits){
@@ -347,6 +437,7 @@ const FevRips=(()=>{
     try{draft=parse(raw);refresh();await validate();}catch(err){rawInvalid=true;refresh();e("raw").value=original;e("raw").closest("details").open=true;status("Revisa el JSON en el editor avanzado: "+err.message);}
    }catch(err){status(err.message);}
   }
+  invoiceQueue();
   e("load").onclick=()=>load(e("file").files[0]);
   e("file").onchange=()=>{if(e("file").files[0])load(e("file").files[0]);};
   e("reuse").onclick=()=>load(root.querySelector("#fev-json")?.files[0]);
@@ -397,9 +488,8 @@ const FevRips=(()=>{
  }
 
  function render(root){
-  root.innerHTML=card("Prevalidación FEV-RIPS",note("Matriz oficial consultada el 6 de diciembre de 2026. Los archivos se leen localmente en esta pestaña. El resultado NO es una validación oficial del Ministerio ni una radicación.")+'<p><a href="'+source+'" target="_blank" rel="noopener noreferrer">Abrir SISPRO: matriz, manuales y validador oficial</a></p><div class="form-grid">'+field("fev-cover","Cobertura o plan de beneficio",17)+field("fev-pay","Modalidad de pago (XML)",4)+field("fev-user","Tipo de usuario (JSON)",14)+field("fev-revenue","Concepto de recaudo",5)+'<label class="field">Documento del recaudo<select class="input" id="fev-doc"><option>JSON</option><option>XML</option></select></label><label class="field">Código CUPS (si aplica)<input class="input" id="fev-cups" maxlength="20"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-check">Validar combinación</button></div>')+
+  root.innerHTML=card("Carga de JSON",'<div id="fev-editor"></div>')+card("Prevalidación FEV-RIPS",note("Matriz oficial consultada el 6 de diciembre de 2026. Los archivos se leen localmente en esta pestaña. El resultado NO es una validación oficial del Ministerio ni una radicación.")+'<p><a href="'+source+'" target="_blank" rel="noopener noreferrer">Abrir SISPRO: matriz, manuales y validador oficial</a></p><div class="form-grid">'+field("fev-cover","Cobertura o plan de beneficio",17)+field("fev-pay","Modalidad de pago (XML)",4)+field("fev-user","Tipo de usuario (JSON)",14)+field("fev-revenue","Concepto de recaudo",5)+'<label class="field">Documento del recaudo<select class="input" id="fev-doc"><option>JSON</option><option>XML</option></select></label><label class="field">Código CUPS (si aplica)<input class="input" id="fev-cups" maxlength="20"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-check">Validar combinación</button></div>')+
   card("Cargar FEV XML y RIPS JSON",note("Selecciona la cobertura y modalidad de pago del XML en los campos superiores. Se contrasta el número de factura de una FEV y se revisa el tipo de usuario y el concepto de recaudo de los servicios del JSON cuando están disponibles. NC/ND requieren revisión adicional.")+'<div class="form-grid"><label class="field" data-file-zone>Archivo RIPS JSON<input class="input" type="file" id="fev-json" accept=".json,application/json"></label><label class="field" data-file-zone>Factura electrónica XML<input class="input" type="file" id="fev-xml" accept=".xml,text/xml,application/xml"></label></div><div class="actions"><button type="button" class="btn primary" id="fev-files">Prevalidar archivos</button><button type="button" class="btn" id="fev-clear">Limpiar archivos y resultados</button></div><div id="fev-results" aria-live="polite"></div>')+
-  card("Corrector local de RIPS JSON · sin envío",'<div id="fev-editor"></div>')+
   card("Validaciones cruzadas entre documentos (FEV/NC/ND/RIPS)",note("X: combinación permitida; —: combinación no permitida. † Cobertura 01 sujeta a deshabilitación. Consulta las excepciones del micrositio oficial.")+matrixHtml()+note("* Concepto de recaudo 04 exclusivo del XML; la matriz de SISPRO también marca la celda 16/01 con un asterisco, por lo que requiere verificación. ** No aplica a grupos 8902 y 8903. *** No aplica a régimen subsidiado."))+
   card("Envío y radicación",note("Flujo oficial: obtener XML y JSON, validar mediante el MUV y obtener el CUV real, luego radicar ante EPS SURA con sus soportes. Esta página no está conectada al MUV: no envía, no obtiene CUV ni radica automáticamente. Utiliza el validador autorizado y registra el número de radicado en el módulo existente.")+'<div class="actions"><a class="btn" href="'+source+'" target="_blank" rel="noopener noreferrer">Consultar MUV oficial</a><a class="btn" href="#radicacion">Ir a Radicación</a></div>');
   correctionEditor(root);
