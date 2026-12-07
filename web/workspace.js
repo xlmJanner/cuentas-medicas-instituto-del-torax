@@ -248,6 +248,49 @@ const FevRips=(()=>{
   }
 
 
+
+  // El archivo de referencia debe provenir del facturador y estar verificado.
+  function evidencePlan(data,reference,hits,cover){
+   if(!data||!reference||!data.numFactura||!data.numDocumentoIdObligado||data.numFactura!==reference.numFactura||data.numDocumentoIdObligado!==reference.numDocumentoIdObligado||data.tipoNota!==reference.tipoNota||data.numNota!==reference.numNota)return [];
+   const c=code(cover,17);if(!c||c===1)return [];
+   const userKey=u=>u&&typeof u.tipoDocumentoIdentificacion==="string"&&typeof u.numDocumentoIdentificacion==="string"&&u.numDocumentoIdentificacion.trim()?JSON.stringify([u.tipoDocumentoIdentificacion,u.numDocumentoIdentificacion]):null;
+   const unique=(arr,key)=>{const m=new Map();for(const x of arr||[]){const k=key(x);if(k)m.set(k,m.has(k)?null:x);}return m;};
+   const refs=unique(reference.usuarios,userKey),targets=unique(data.usuarios,userKey);
+   const groups=[],seen=new Set();
+   const serviceKey=s=>{if(!s||!Number.isSafeInteger(Number(s.consecutivo))||Number(s.consecutivo)<1)return null;return String(Number(s.consecutivo));};
+   const serviceCode=s=>["codConsulta","codProcedimiento","codTecnologiaSalud","codMedicamento","codServicio"].filter(k=>typeof s?.[k]==="string"&&s[k].trim()).map(k=>[k,s[k]]);
+   const dates=s=>["fechaInicioAtencion","fechaDispensAdmon","fechaSuministroTecnologia","fechaEgreso"].filter(k=>typeof s?.[k]==="string"&&s[k].trim()).map(k=>[k,s[k]]);
+   for(const h of hits){
+    if(!h.path||seen.has(h.path)||!h.choices?.length)continue;
+    const m=h.path.match(/^\/usuarios\/(\d+)\/(?:tipoUsuario|servicios\/([^/]+)\/(\d+)\/conceptoRecaudo)$/);
+    if(!m)continue;
+    const u=data.usuarios[Number(m[1])],key=userKey(u),ref=refs.get(key);
+    if(!key||!ref||targets.get(key)!==u)continue;
+    let value,reason;
+    if(!m[2]){
+     value=ref.tipoUsuario;reason="Tipo de usuario del soporte verificado para el mismo documento y factura";
+    }else{
+     const group=m[2],arr=u.servicios?.[group],refarr=ref.servicios?.[group];if(!Array.isArray(arr)||!Array.isArray(refarr))continue;
+     const service=arr[Number(m[3])],sk=serviceKey(service);
+     if(!sk||unique(arr,serviceKey).get(sk)!==service)continue;
+     const rs=unique(refarr,serviceKey).get(sk);
+     if(!rs||!serviceCode(service).length||!dates(service).length||!eq(serviceCode(service),serviceCode(rs))||!eq(dates(service),dates(rs)))continue;
+     // No ajustar dinero ni referencias de recaudo por inferencia; si difieren, revisar el soporte.
+     if(typeof service.valorPagoModerador!=="number"||service.valorPagoModerador!==rs.valorPagoModerador||!eq(service.numFEVPagoModerador??null,rs.numFEVPagoModerador??null))continue;
+     value=rs.conceptoRecaudo;
+     if(value==="05"&&(rs.valorPagoModerador!==0||!!rs.numFEVPagoModerador))continue;
+     if(value!=="05"&&!(rs.valorPagoModerador>0))continue;
+     if((c===16&&(value==="01"||value==="02"))||(c===17&&value==="02"))continue;
+     reason="Concepto del soporte verificado: misma factura, usuario, servicio, fecha, consecutivo, importe y referencia de recaudo";
+    }
+    if(typeof value!=="string"||!h.choices.includes(value))continue;
+    let item;try{item=locate(data,h.path);}catch{continue;}
+    if(eq(item.value,value))continue;
+    seen.add(h.path);groups.push({key:item.key,old:item.value,exists:item.exists,automatic:true,next:value,choices:h.choices,paths:[h.path],reason});
+   }
+   return groups;
+  }
+
   function invoiceQueue(){
    const zone=host.querySelector("#fev-queue"),entries=[];
    let page=0,busy=false;
@@ -256,7 +299,7 @@ const FevRips=(()=>{
    '<p class="note">Los archivos permanecen únicamente en la memoria de esta pestaña. No se envían al servidor ni a SISPRO. Descarga antes de recargar o cambiar de sección.</p><p id="rq-msg" role="status"></p>'+
    '<div class="section-heading"><h3>JSONs cargados</h3><label>Registros por página <select id="rq-size" class="input"><option>10</option><option>25</option><option>50</option></select></label></div>'+
    '<div style="overflow:auto"><table class="rips-queue-table"><thead><tr><th>N° FACTURA</th><th>TIPO FACTURA</th><th>FECHA</th><th>USUARIO</th><th>ESTATUS</th><th>ACCIONES</th></tr></thead><tbody id="rq-rows"></tbody></table></div><div class="actions"><button class="btn" id="rq-prev">Anterior</button><span id="rq-page"></span><button class="btn" id="rq-next">Siguiente</button></div>'+
-   '<dialog class="rips-dialog" id="rq-modal" aria-labelledby="rq-title"><h2 id="rq-title">Soluciones disponibles</h2><div id="rq-body"></div><div class="actions"><button class="btn" id="rq-cancel">No aplicar</button><button class="btn primary" id="rq-apply">Aplicar sin enviar</button><button class="btn" disabled title="Integración MUV pendiente">Aplicar y re-enviar</button></div></dialog><input type="file" id="rq-xml" accept=".xml,text/xml,application/xml" hidden>';
+   '<dialog class="rips-dialog" id="rq-modal" aria-labelledby="rq-title"><h2 id="rq-title">Soluciones disponibles</h2><div id="rq-body"></div><div class="actions"><button class="btn" id="rq-cancel">No aplicar</button><button class="btn primary" id="rq-apply">Aplicar sin enviar</button><button class="btn" disabled title="Integración MUV pendiente">Aplicar y re-enviar</button></div></dialog><input type="file" id="rq-xml" accept=".xml,text/xml,application/xml" hidden><input type="file" id="rq-reference" accept=".json,application/json" hidden>';
    const q=id=>zone.querySelector("#rq-"+id),msg=s=>q("msg").textContent=s;
    const allow=async()=>root.isConnected&&await permit()&&root.isConnected;
    const dl=(text,name,type)=>{const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
@@ -267,7 +310,8 @@ const FevRips=(()=>{
      if(row.xml.kind!=="Invoice")row.hits.push({path:"",msg:"NC/ND requiere verificar referencias.",kind:"Revisar",choices:[]});
      for(const n of row.xml.revenues||[])if(row.cover&&matrix[Number(row.cover)]&&!matrix[Number(row.cover)][2].includes(n))row.hits.push({path:"",msg:"Posible CIN006 · XML: concepto de recaudo "+two(n)+" incompatible con cobertura "+two(Number(row.cover))+". Corregir en el facturador autorizado y adjuntar XML válido.",kind:"Error XML",choices:[]});
     }
-    row.groups=row.data?autoPlan(row.data,row.hits):[];
+    const evidenced=row.data?evidencePlan(row.data,row.reference,row.hits,row.cover):[],used=new Set(evidenced.flatMap(g=>g.paths));
+    row.groups=row.data?[...evidenced,...autoPlan(row.data,row.hits).filter(g=>g.automatic).map(g=>({...g,paths:g.paths.filter(p=>!used.has(p)),reason:"Normalización sin cambiar significado"})).filter(g=>g.paths.length)]:[];
    }
    function renderRows(){
     const size=Number(q("size").value),pages=Math.max(1,Math.ceil(entries.length/size));page=Math.min(page,pages-1);
@@ -280,6 +324,7 @@ const FevRips=(()=>{
      const action=(icon,label,fn,disabled=false)=>{const b=document.createElement("button");b.type="button";b.className="btn";b.title=label;b.setAttribute("aria-label",label);b.innerHTML=ic(icon);b.disabled=disabled;b.onclick=fn;actions.append(b);};
      action("alert","Ver errores y soluciones",()=>open(r));
      action("settings","Soluciones disponibles",()=>open(r));
+     action("link","Adjuntar JSON de referencia verificado",()=>{referenceRow=r;q("reference").value="";q("reference").click();});
      action("file","Adjuntar XML de esta factura",()=>{xmlRow=r;q("xml").value="";q("xml").click();});
      action("book","Descargar informe de errores",async()=>{if(!await allow()||!entries.includes(r))return;inspect(r);const report={factura:r.data?.numFactura??null,archivo:r.name,cobertura:r.cover||null,modalidad:r.pay||null,xml:r.xmlName||null,estado:"Prevalidación local, no enviado",hallazgos:r.hits.map(h=>({tipo:h.kind,detalle:h.msg,ruta:h.path,opciones:h.choices})),nota:"Los errores XML requieren corrección en el sistema facturador autorizado. Verificar soportes reales."};dl(pretty(report),r.name.replace(/\.json$/i,"")+"_informe_errores.json","application/json");});
      action("download","Descargar JSON",async()=>{if(!await allow()||!entries.includes(r))return;if(r.hits.length&&!confirm("Hay hallazgos pendientes. ¿Descargar igualmente?"))return;dl(r.data?pretty(r.data):r.original,r.name.replace(/\.json$/i,"")+(r.changed?"_corregido":"")+".json","application/json");},!r.data);
@@ -289,7 +334,7 @@ const FevRips=(()=>{
     if(!entries.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=6;td.textContent="No hay JSONs cargados.";tr.append(td);q("rows").append(tr);}
     q("page").textContent="Página "+(page+1)+" de "+pages+" · "+entries.length+" archivos";q("prev").disabled=page===0;q("next").disabled=page>=pages-1;
    }
-   let active=null,xmlRow=null;
+   let active=null,xmlRow=null,referenceRow=null;
    function open(r){
     if(!entries.includes(r))return;
     active=r;inspect(r);renderRows();
@@ -300,31 +345,42 @@ const FevRips=(()=>{
      const l=document.createElement("label");l.className="field";l.textContent=label;const s=document.createElement("select");s.className="input";s.innerHTML=opts(n);s.value=r[key]||"";s.disabled=!!r.xml?.[key];s.onchange=()=>{r[key]=s.value;open(r);};l.append(s);context.append(l);
     }
     const xmlInfo=document.createElement("p");xmlInfo.textContent=r.xml?"XML adjunto: "+r.xmlName+" · conceptos reconocidos: "+(r.xml.revenues.map(two).join(", ")||"ninguno (revisión adicional necesaria)"):"Sin XML: las validaciones cruzadas son parciales. Adjunta el XML desde el listado.";body.append(xmlInfo);
+    const sourceInfo=document.createElement("p");sourceInfo.textContent=r.reference?"Soporte de referencia: "+r.referenceName:"Para resolver códigos que cambian de significado, adjunta desde el listado un JSON de referencia verificado, exportado por el facturador para esta misma factura. Sin evidencia no se adivinan valores.";body.append(sourceInfo);
     const list=document.createElement("ul");list.style.maxHeight="180px";list.style.overflow="auto";for(const h of r.hits.slice(0,150)){const li=document.createElement("li");li.textContent=h.kind+" · "+h.msg+(h.path?" · "+h.path:"");list.append(li);}body.append(list);
     if(r.hits.length>150){const more=document.createElement("p");more.textContent="Se muestran 150 de "+r.hits.length+" hallazgos.";body.append(more);}
     const controls=[];
+    const info=document.createElement("p");info.textContent=r.groups.length?"Soluciones detectadas automáticamente: "+r.groups.reduce((n,g)=>n+g.paths.length,0)+" campos. No tienes que escoger códigos.":"No hay soluciones automáticas respaldadas para estos hallazgos. Adjunta los soportes o corrige en el sistema de origen.";body.append(info);
     for(const g of r.groups){
      const l=document.createElement("label");l.className="field";l.textContent=g.key+" · "+(g.exists?JSON.stringify(g.old):"ausente")+" · "+g.paths.length+" registros";
-     const select=document.createElement("select");select.className="input";select.append(new Option("No aplicar",""));
-     if(g.automatic){select.append(new Option("Normalizar a "+JSON.stringify(g.next),"auto"));select.value="auto";}
-     else for(const ch of g.choices)select.append(new Option(ch,ch));
-     l.append(select);const detail=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Ver registros afectados";detail.append(summary);const paths=document.createElement("p");paths.textContent=g.paths.slice(0,30).join(" · ")+(g.paths.length>30?" · y "+(g.paths.length-30)+" más":"");detail.append(paths);l.append(detail);body.append(l);controls.push({g,select});
+     const select={value:"auto"};const proposal=document.createElement("p");proposal.textContent="→ "+JSON.stringify(g.next)+" · "+g.reason;l.append(proposal);const detail=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Ver registros afectados";detail.append(summary);const paths=document.createElement("p");paths.textContent=g.paths.slice(0,30).join(" · ")+(g.paths.length>30?" · y "+(g.paths.length-30)+" más":"");detail.append(paths);l.append(detail);body.append(l);controls.push({g,select});
     }
-    const confirmLabel=document.createElement("label"),check=document.createElement("input");check.type="checkbox";confirmLabel.append(check,document.createTextNode(" Confirmo los soportes reales de todos los cambios de significado seleccionados."));body.append(confirmLabel);
-    const warning=document.createElement("p");warning.className="rips-notice";warning.textContent="Aplicar sin enviar modifica únicamente el JSON local. Los errores XML deben corregirse en el facturador de origen. No se altera la firma ni se genera CUV.";body.append(warning);
+    
+    const warning=document.createElement("p");warning.className="rips-notice";warning.textContent="Aplicar sin enviar ejecuta las soluciones detectadas con respaldo y vuelve a validar el JSON local. Los errores sin evidencia y del XML quedan pendientes. No se altera la firma ni se genera CUV.";body.append(warning);
     q("apply").disabled=!r.groups.length;
     q("apply").onclick=async()=>{
      if(!await allow()||active!==r||!entries.includes(r)||!q("modal").open)return;
      try{
       const plan=[];for(const {g,select} of controls){if(!select.value)continue;const value=g.automatic?g.next:select.value;if(!g.automatic&&!g.choices.includes(value))throw Error("Código no permitido.");for(const path of g.paths){const old=locate(r.data,path);if(old.exists!==g.exists||!eq(old.value,g.old))throw Error("Los datos cambiaron. Reabre la factura.");plan.push({path,value,semantic:!g.automatic});}}
       if(!plan.length)throw Error("Selecciona al menos una corrección.");
-      if(plan.some(x=>x.semantic)&&!check.checked)throw Error("Confirma los soportes de los cambios de significado.");
+
       const next=structuredClone(r.data);for(const x of plan)write(next,x.path,x.value);parse(pretty(next));r.data=next;r.changed=true;inspect(r);q("modal").close();renderRows();msg(plan.length+" campos corregidos. "+r.hits.length+" hallazgos pendientes. No enviado a SISPRO.");Workspace.record("Corrección local de factura RIPS",plan.length);
      }catch(err){warning.textContent=err.message;}
     };
     if(!q("modal").open)q("modal").showModal();
    }
    q("cancel").onclick=()=>q("modal").close();
+   q("reference").onchange=async()=>{
+    const r=referenceRow,file=q("reference").files[0];if(!r||!file||!await allow()||!entries.includes(r))return;
+    try{
+     if(file.size>10*1024*1024)throw Error("El soporte debe pesar hasta 10 MB.");
+     if(entries.reduce((n,x)=>n+(x.referenceBytes||0),0)-(r.referenceBytes||0)+file.size>30*1024*1024)throw Error("Límite total de soportes: 30 MB.");
+     const ref=parse(await read(file));
+     if(!root.isConnected||!entries.includes(r))return;
+     if(!r.data||!ref.numFactura||!ref.numDocumentoIdObligado||ref.numFactura!==r.data.numFactura||ref.numDocumentoIdObligado!==r.data.numDocumentoIdObligado||ref.tipoNota!==r.data.tipoNota||ref.numNota!==r.data.numNota||!Array.isArray(ref.usuarios))throw Error("El soporte no coincide con la factura, obligado o nota.");
+     if(!confirm("Confirma que este JSON fue obtenido del sistema de facturación autorizado y que sus datos fueron verificados contra los soportes originales. No uses otro archivo con errores."))return;
+     r.reference=ref;r.referenceName=file.name;r.referenceBytes=file.size;inspect(r);renderRows();msg("Soporte de referencia cargado. Se calcularon soluciones con coincidencias exactas.");open(r);
+    }catch(err){msg(err.message);}
+   };
    q("xml").onchange=async()=>{const r=xmlRow,file=q("xml").files[0];if(!r||!file||!await allow()||!entries.includes(r))return;try{const info=xmlInvoice(await read(file));if(!root.isConnected||!entries.includes(r))return;if(info.kind==="Invoice"&&info.id!==r.data?.numFactura)throw Error("El XML seleccionado no corresponde al número de factura del JSON.");r.xml=info;r.xmlName=file.name;if(info.cover)r.cover=String(info.cover);if(info.pay)r.pay=String(info.pay);inspect(r);renderRows();msg("XML adjuntado para revisión local.");open(r);}catch(err){msg(err.message);}};
    q("files").onchange=async()=>{
     if(busy)return;const files=[...q("files").files];q("files").value="";if(!files.length||!await allow()||busy)return;busy=true;q("files").disabled=true;
