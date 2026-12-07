@@ -33,7 +33,7 @@ function view() {
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,items)=>items.length?'<div class="nav-label nav-group">'+label+'</div><nav aria-label="'+label+'">'+items.map(i=>navItem(...i)).join("")+'</nav>':"";
 const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"],["multicruce","Cruce múltiple","layers"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"],["validacion","Validación de bases","check"]]:[])];
-const managementNav=Portal.canCross?[["facturacion","Facturación","file"],["radicacion","Radicación","upload"],["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["autorizaciones","Autorizaciones","shield"],["indicadores","Indicadores","grid"]]:[];
+const managementNav=Portal.canCross?[["facturacion","Facturación","file"],["fevrips","RIPS y SISPRO","file"],["radicacion","Radicación","upload"],["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["autorizaciones","Autorizaciones","shield"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"],["configuracion","Configuración","settings"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
