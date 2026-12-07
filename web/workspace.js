@@ -175,10 +175,10 @@ const FevRips=(()=>{
   '<div class="actions"><button type="button" class="btn" id="fix-load">Cargar JSON</button><button type="button" class="btn" id="fix-reuse">Usar JSON de prevalidación</button><button type="button" class="btn" id="fix-reset" disabled>Restaurar original</button><button type="button" class="btn" id="fix-undo" disabled>Deshacer último cambio</button><button type="button" class="btn" id="fix-close">Retirar archivo</button></div>'+
   '<p id="fix-status" role="status"></p><div id="fix-work" hidden><div class="actions"><button type="button" class="btn primary" id="fix-check">Validar borrador</button></div>'+
   note("Para revisar la matriz, selecciona la cobertura y modalidad de pago reales en los campos superiores. El XML es opcional. Las sugerencias no autorizan cambios de datos clínicos o financieros.")+
-  '<label class="field">Filtrar hallazgos<input class="input" id="fix-filter" placeholder="Campo, ruta, tipo de error"></label><div id="fix-issues"></div>'+
+  '<label class="field">Filtrar hallazgos<input class="input" id="fix-filter" placeholder="Documento del paciente, campo o error"></label><div id="fix-issues"></div>'+
   '<h3>Editar cualquier campo del JSON</h3>'+note("Selecciona un hallazgo o escribe su ruta JSON Pointer (ej.: /usuarios/0/tipoUsuario). Escribe el valor como JSON: texto entre comillas, número sin comillas, null cuando corresponda. Los índices empiezan en 0.")+
   '<div class="form-grid"><label class="field">Ruta del campo<input class="input" id="fix-path" autocomplete="off"></label><label class="field">Nuevo valor JSON<input class="input" id="fix-value" autocomplete="off"></label></div>'+
-  '<label class="field">Motivo de corrección (sin datos personales)<input class="input" id="fix-reason" maxlength="180"></label>'+
+  '<label class="field" id="fix-options-wrap" hidden>Elegir código compatible<select class="input" id="fix-options"><option value="">Seleccionar código</option></select></label><label class="field">Motivo de corrección (sin datos personales)<input class="input" id="fix-reason" maxlength="180"></label>'+
   '<label><input type="checkbox" id="fix-confirm"> Confirmo que el valor coincide con los soportes reales.</label><div class="actions"><button type="button" class="btn primary" id="fix-apply">Aplicar a este campo</button><button type="button" class="btn" id="fix-batch">Corregir hallazgos equivalentes…</button></div>'+
   '<details><summary>Editor avanzado de JSON (incluye errores de sintaxis y campos no previstos)</summary>'+note("Edición manual de todo el contenido. Revisa los cambios antes de aplicarlos. No se modifica la factura electrónica.")+'<label class="field">Borrador JSON<textarea id="fix-raw" class="input" rows="14" spellcheck="false" autocomplete="off"></textarea></label><button type="button" class="btn" id="fix-raw-apply">Aplicar edición avanzada</button></details>'+
   '<h3>Historial de cambios de esta pestaña</h3><div id="fix-history"></div><div class="actions"><button type="button" class="btn primary" id="fix-download">Descargar JSON corregido · sin enviar</button></div>'+note("El resultado no es un CUV ni una aprobación oficial. No se guarda en el servidor. Al salir o recargar se pierde este borrador; descarga antes de cerrar.")+'</div>';
@@ -252,16 +252,17 @@ const FevRips=(()=>{
    issues=out;draw();status(out.length?(out.length>=20000?"Al menos ":"")+out.length+" hallazgos locales. No equivale a la respuesta del MUV.":"Sin hallazgos en estas comprobaciones limitadas. No es validación oficial.");
   }
   function draw(){
-   const needle=e("filter").value.toLowerCase(),filtered=issues.filter(x=>(x.path+" "+x.msg+" "+x.kind).toLowerCase().includes(needle));
+   const patient=x=>{const m=x.path.match(/^\/usuarios\/(\d+)(?:\/|$)/);return m?String(draft?.usuarios?.[Number(m[1])]?.numDocumentoIdentificacion??""):"";};
+   const needle=e("filter").value.toLowerCase(),filtered=issues.filter(x=>(x.path+" "+x.msg+" "+x.kind+" "+patient(x)).toLowerCase().includes(needle));
    e("issues").innerHTML=filtered.length?'<div style="overflow:auto"><table><thead><tr><th>Hallazgo</th><th>Campo y valor actual</th><th>Códigos posibles</th><th>Acción</th></tr></thead><tbody>'+filtered.slice(0,200).map((x,i)=>{
     let value="";try{value=x.path?JSON.stringify(locate(draft,x.path).value)??"(ausente)":"";}catch{}
-    return '<tr><td>'+esc(x.kind+": "+x.msg)+'</td><td>'+esc(x.path)+'<br>'+esc(value.slice(0,200))+'</td><td>'+esc(x.choices.join(", ")||"Verificar soporte")+'</td><td>'+(x.path?'<button class="btn" type="button" data-fix-index="'+i+'">Corregir</button>':"Revisar origen")+'</td></tr>';
+    return '<tr><td>'+esc(x.kind+": "+x.msg)+'</td><td>'+esc(x.path)+(patient(x)?'<br>Documento: '+esc(patient(x)):"")+'<br>'+esc(value.slice(0,200))+'</td><td>'+esc(x.choices.join(", ")||"Verificar soporte")+'</td><td>'+(x.path?'<button class="btn" type="button" data-fix-index="'+i+'">Corregir</button>':"Revisar origen")+'</td></tr>';
    }).join("")+'</tbody></table></div>'+note(filtered.length>200?"Se muestran 200 de "+filtered.length+"; utiliza el filtro para localizar otros.":"Hallazgos mostrados: "+filtered.length):note("No hay hallazgos para mostrar con este filtro.");
-   e("issues").querySelectorAll("[data-fix-index]").forEach(b=>b.onclick=()=>{const x=filtered[Number(b.dataset.fixIndex)];e("path").value=x.path;try{e("value").value=JSON.stringify(locate(draft,x.path).value)??"";}catch{e("value").value="";}e("confirm").checked=false;e("value").focus();});
+   e("issues").querySelectorAll("[data-fix-index]").forEach(b=>b.onclick=()=>{const x=filtered[Number(b.dataset.fixIndex)];e("path").value=x.path;try{e("value").value=JSON.stringify(locate(draft,x.path).value)??"";}catch{e("value").value="";}e("confirm").checked=false;const opt=e("options");opt.replaceChildren(new Option("Seleccionar código",""),...x.choices.map(v=>new Option(v,v)));e("options-wrap").hidden=!x.choices.length;(x.choices.length?opt:e("value")).focus();});
    e("history").innerHTML=history.length?'<ol>'+history.slice().reverse().map(h=>'<li>'+esc(h.label+" · "+h.reason)+'</li>').join("")+'</ol>':note("Sin cambios aplicados.");
    e("undo").disabled=!history.length;e("reset").disabled=!loaded;e("download").disabled=!draft||rawInvalid;
   }
-  function refresh(){e("raw").value=draft?pretty(draft):original;draw();}
+  function refresh(){e("raw").value=draft?pretty(draft):original;e("options-wrap").hidden=true;draw();}
   function record(next,label,reason){
    if(history.length>=20)throw Error("Límite de 20 cambios por sesión; descarga y vuelve a cargar el borrador si necesitas continuar.");
    history.push({before:draft,invalid:rawInvalid,raw:e("raw").value,label,reason});draft=next;rawInvalid=false;e("confirm").checked=false;refresh();validate();Workspace.record("Corrección local de RIPS",1);
@@ -279,11 +280,14 @@ const FevRips=(()=>{
   e("load").onclick=()=>load(e("file").files[0]);
   e("reuse").onclick=()=>load(root.querySelector("#fev-json")?.files[0]);
   e("filter").oninput=draw;
+  e("options").onchange=()=>{if(e("options").value)e("value").value=JSON.stringify(e("options").value);e("confirm").checked=false;};
+  e("path").oninput=()=>{e("options-wrap").hidden=true;e("confirm").checked=false;};
+  e("value").oninput=()=>{e("confirm").checked=false;};
   e("check").onclick=async()=>{if(await permit())await validate();};
   e("apply").onclick=async()=>{
    if(!await permit()||!draft)return;
    try{
-    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path);
+    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path);if(e("raw").value!==pretty(draft))throw Error("Aplica primero los cambios pendientes del editor avanzado.");
     if(old.exists&&eq(old.value,value))throw Error("El valor no cambió.");
     const next=structuredClone(draft);write(next,path,value);parse(pretty(next));record(next,"Campo "+path,reason);
    }catch(err){status(err.message);}
@@ -291,7 +295,7 @@ const FevRips=(()=>{
   e("batch").onclick=async()=>{
    if(!await permit()||!draft)return;
    try{
-    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path),selected=issues.find(x=>x.path===path&&x.choices.length);
+    const reason=requireConfirm(),path=e("path").value.trim(),value=JSON.parse(e("value").value),old=locate(draft,path),selected=issues.find(x=>x.path===path&&x.choices.length);if(e("raw").value!==pretty(draft))throw Error("Aplica primero los cambios pendientes del editor avanzado.");
     if(!selected||!["conceptoRecaudo","tipoUsuario"].includes(old.key))throw Error("La corrección múltiple solo se permite para hallazgos equivalentes de tipo de usuario o recaudo.");
     if(eq(old.value,value))throw Error("El valor no cambió.");
     const paths=[...new Set(issues.filter(x=>x.choices.includes(value)&&x.path.endsWith("/"+old.key)).map(x=>x.path))].filter(p=>{try{const a=locate(draft,p);return a.exists===old.exists&&eq(a.value,old.value);}catch{return false;}});
