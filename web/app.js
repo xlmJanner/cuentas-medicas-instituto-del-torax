@@ -31,13 +31,15 @@ function view() {
   return typeof Workspace!=="undefined"?"inicio":Portal.start;
 }
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
-const navSection=(label,items)=>items.length?'<div class="nav-label nav-group">'+label+'</div><nav aria-label="'+label+'">'+items.map(i=>navItem(...i)).join("")+'</nav>':"";
+const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
 const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"],["multicruce","Cruce múltiple","layers"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"],["validacion","Validación de bases","check"]]:[])];
-const managementNav=Portal.canCross?[["facturacion","Facturación","file"],["fevrips","RIPS y SISPRO","file"],["radicacion","Radicación","upload"],["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["autorizaciones","Autorizaciones","shield"],["indicadores","Indicadores","grid"]]:[];
+const billingNav=Portal.canCross?[["facturacion","Facturación","file"],["fevrips","RIPS y SISPRO","file"],["radicacion","Radicación","upload"],["autorizaciones","Autorizaciones","shield"]]:[];
+const followNav=Portal.canCross?[["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"],["configuracion","Configuración","settings"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",'<nav aria-label="Inicio">'+navItem("inicio","Inicio","grid")+'</nav>'+navSection("Espacio de trabajo",workNav)+navSection("Gestión de cuentas médicas",managementNav)+navSection("Administración",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Facturación y RIPS","file",billingNav)+navSection("Seguimiento de cuentas","intersect",followNav)+navSection("Administración","settings",adminNav));
+for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 }else{
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
@@ -79,6 +81,7 @@ function cards(){
 }
 function render(){
  const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ document.querySelectorAll(".nav-folder").forEach(folder=>{const current=!!folder.querySelector("[aria-current=page]");folder.classList.toggle("has-current",current);if(current)folder.open=true;else if(v==="inicio")folder.open=false;});
  if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(titles[v])+'</h1><p>Gestión de cuentas médicas · EPS SURA</p></div></section><div id="work"></div>';Workspace.render($("#work"),v);return;}
  const desc={multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
