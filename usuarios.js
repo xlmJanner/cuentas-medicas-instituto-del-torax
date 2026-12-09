@@ -5,9 +5,10 @@ const Users = (() => {
   let requestId = 0, identityEditing = false;
   const levels = () => Portal.level === 1 ? [1,2,3,4,5] : [3,4,5];
   const label = level => level + " · " + Portal.levels[level][0];
-  const canEdit = u => !u.owner && u.username !== Portal.username && levels().includes(u.level);
+  const canEdit = u => Portal.canManage && !u.owner && u.username !== Portal.username && levels().includes(u.level);
   const setError = (id, message) => {const el=document.getElementById(id); if(el)el.textContent=message;};
   async function render() {
+    if(!Portal.canManage)return;
     const seq=++requestId;
     $("#work").innerHTML = '<section class="section"><div class="section-heading"><h2>Equipo de cuentas médicas</h2>'+btn("user-new","Crear usuario","plus","btn primary")+'</div><div class="panel" id="user-list" aria-live="polite"><p class="empty">Cargando usuarios…</p></div></section>'+
       '<details class="panel role-help"><summary>Funciones de cada nivel</summary><dl>'+[1,2,3,4,5].map(n=>'<dt>'+esc(label(n))+'</dt><dd>'+esc(Portal.levels[n][1])+'</dd>').join("")+'</dl></details>';
@@ -22,6 +23,7 @@ const Users = (() => {
     } catch(e) {const el=$("#user-list");if(el && seq===requestId){el.replaceChildren();const p=document.createElement("p");p.className="empty";p.textContent=e.message;el.append(p);const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Volver a cargar";retry.onclick=render;el.append(retry);}}
   }
   function edit(id) {
+    if(!Portal.canManage)return;
     const u=id?list.find(v=>v.id===id):null;
     if(id && (!u || !canEdit(u)))return;
     currentId=id || "";
@@ -37,7 +39,7 @@ const Users = (() => {
     $("#user-form").onsubmit=save;
   }
   async function save(event) {
-    event.preventDefault();
+    event.preventDefault();if(!Portal.canManage)return;
     const form=event.currentTarget,fields=new FormData(form),id=currentId,user=list.find(u=>u.id===id);
     const data={name:String(fields.get("name")).trim(),level:Number(fields.get("level"))};
     if(id){Object.assign(data,{version:user.version,active:fields.has("active"),reset:fields.has("reset")});if(identityEditing)Object.assign(data,{username:fields.get("username"),email:fields.get("email")});}
