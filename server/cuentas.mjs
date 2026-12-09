@@ -19,10 +19,10 @@ function equal(left,right){
   if(typeof left!=="string"||left.length!==right.length)return false;
   let diff=0;for(let i=0;i<right.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);return diff===0;
 }
-async function rate(db,req,identifier){
+async function rate(db,req,identifier,accountMax=20,ipMax=160){
   const until=(Math.floor(now()/900)+1)*900;
   const ip=req.headers.get("CF-Connecting-IP")||"sin-ip";
-  for(const [key,max] of [["cuenta:"+identifier,20],["ip:"+ip,160]]){
+  for(const [key,max] of [["cuenta:"+identifier,accountMax],["ip:"+ip,ipMax]]){
     const bucket=await sha(key+"/"+until);
     const row=await one(db,"INSERT INTO portal_limits(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits",bucket,until);
     if(row.hits>max)fail(429,"Demasiados intentos. Vuelve a intentarlo en 15 minutos.");
@@ -50,17 +50,50 @@ async function body(req){
   try{const d=JSON.parse(text+decoder.decode());if(d&&!Array.isArray(d)&&typeof d==="object")return d;}catch{}
   fail(400,"Formulario no válido.");
 }
-async function api(req,env){
+async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
-  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true};}
+  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
+  if(path==="/api/recuperar"&&m==="POST"){
+    await setup(env);
+    if(!env.PORTAL_MAIL_KEY||!env.PORTAL_MAIL_FROM)fail(503,"La recuperación por correo aún no está habilitada. Contacta al administrador.");
+    const d=await body(req),email=String(d.email||"").trim().toLowerCase();
+    if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,"Escribe el correo registrado.");
+    await rate(db,req,"recuperar:"+email,3,30);
+    const deliver=async()=>{
+      const u=await one(db,"SELECT id,email,version FROM portal_users WHERE email=? AND active=1 AND credential IS NOT NULL",email);
+      if(!u)return;
+      const code=random(),hash=await sha("reset:"+code),expires=now()+1800;
+      const r=await run(db,"UPDATE portal_users SET activation=?,activation_until=?,version=version+1 WHERE id=? AND version=? AND active=1 AND credential IS NOT NULL AND email=?",hash,expires,u.id,u.version,u.email);
+      if(r.meta.changes!==1)return;
+      const link=home+"#restablecer="+code;
+      try{
+        const sent=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env.PORTAL_MAIL_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.PORTAL_MAIL_FROM,to:[u.email],subject:"Restablece tu contraseña | Cuentas Médicas",text:"Se solicitó restablecer tu contraseña de Cuentas Médicas - Instituto del Tórax.\n\nAbre este enlace de un solo uso, válido por 30 minutos:\n"+link+"\n\nSi no lo solicitaste, ignora este mensaje. Tu contraseña actual no cambia hasta que utilices el enlace."}),signal:AbortSignal.timeout(10000)});
+        if(!sent.ok)throw Error("Error de entrega");
+      }catch{await run(db,"UPDATE portal_users SET activation=NULL,activation_until=NULL WHERE id=? AND activation=?",u.id,hash);}
+    };
+    if(ctx?.waitUntil)ctx.waitUntil(deliver().catch(()=>{}));else await deliver().catch(()=>{});
+    return {ok:true,message:"Si el correo está registrado y habilitado, recibirás un enlace de recuperación. Revisa también el correo no deseado."};
+  }
+  if(path==="/api/restablecer"&&m==="POST"){
+    await setup(env);const d=await body(req);passwordPolicy(d.password);
+    if(typeof d.code!=="string"||!/^[a-f0-9]{64}$/.test(d.code))fail(400,"Enlace incompleto.");
+    const hash=await sha("reset:"+d.code);await rate(db,req,"restablecer:"+hash,10,60);
+    const u=await one(db,"SELECT id,version FROM portal_users WHERE activation=? AND active=1 AND credential IS NOT NULL AND activation_until>?",hash,now());
+    if(!u)fail(403,"El enlace venció o ya fue utilizado. Solicita otro.");
+    const encoded=await credential(d.password,env.PORTAL_PEPPER);
+    const r=await run(db,"UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,subject=NULL,version=version+1 WHERE id=? AND version=? AND activation=? AND active=1 AND credential IS NOT NULL AND activation_until>?",encoded,u.id,u.version,hash,now());
+    if(r.meta.changes!==1)fail(409,"El enlace venció o ya fue utilizado.");
+    await run(db,"DELETE FROM portal_sessions WHERE user_id=?",u.id);
+    return {ok:true};
+  }
   if(path==="/api/activar"&&m==="POST"){
     await setup(env);const d=await body(req);passwordPolicy(d.password);
     if(typeof d.code!=="string"||d.code.length>128)fail(400,"Enlace incompleto.");
     const hash=await sha(d.code);await rate(db,req,hash);
-    const u=await one(db,"SELECT id FROM portal_users WHERE activation=? AND active=1 AND (activation_until IS NULL OR activation_until>?)",hash,now());
+    const u=await one(db,"SELECT id FROM portal_users WHERE activation=? AND active=1 AND credential IS NULL AND (activation_until IS NULL OR activation_until>?)",hash,now());
     if(!u)fail(403,"El enlace de activación ya se utilizó o venció.");
     const encoded=await credential(d.password,env.PORTAL_PEPPER);
-    const r=await run(db,"UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,subject=NULL,version=version+1 WHERE id=? AND activation=? AND active=1",encoded,u.id,hash);
+    const r=await run(db,"UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,subject=NULL,version=version+1 WHERE id=? AND activation=? AND active=1 AND credential IS NULL AND (activation_until IS NULL OR activation_until>?)",encoded,u.id,hash,now());
     if(r.meta.changes!==1)fail(409,"El enlace ya se utilizó.");return {ok:true};
   }
   if(path==="/api/login"&&m==="POST"){
@@ -91,13 +124,13 @@ async function api(req,env){
     await rate(db,req,me.id);
     if(!equal(me.credential,await credential(d.current,env.PORTAL_PEPPER,me.credential.split(".")[0])))fail(403,"Comprueba tu contraseña actual.");
     let next=me.credential;if(d.password){passwordPolicy(d.password);next=await credential(d.password,env.PORTAL_PEPPER);}
-    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,version=version+1 WHERE id=? AND version=? AND active=1",alias,email,name,next,me.id,me.version);
+    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND version=? AND active=1",alias,email,name,next,me.id,me.version);
     if(!r.meta.changes)fail(409,"La cuenta cambió. Vuelve a intentarlo.");return {ok:true};
   }
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 ORDER BY level,name").bind(me.level).all();return {users:results.map(publicUser)};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 ORDER BY level,name").bind(me.level).all();return {users:results.map(publicUser),identityEditing:true};
   }
   const d=await body(req),level=d.level;
   if(!Number.isInteger(level)||level<1||level>5||(me.level===2&&level<3))fail(403,"Nivel no permitido.");
@@ -110,20 +143,25 @@ async function api(req,env){
   if(m==="PATCH"&&path!=="/api/usuarios"){
     const id=path.split("/").pop();if(id==="admin"||me.id===id)fail(403,"Usa Mi cuenta para editar tu propio perfil.");
     if(typeof d.active!=="boolean"||!Number.isInteger(d.version)||typeof d.name!=="string"||!d.name.trim()||d.name.length>80)fail(400,"Datos no válidos.");
-    const code=d.reset?random():null;
-    const r=await run(db,"UPDATE portal_users SET name=?,level=?,active=?,version=version+1, credential=CASE WHEN ?=1 THEN NULL ELSE credential END, activation=CASE WHEN ?=1 THEN ? ELSE activation END, activation_until=CASE WHEN ?=1 THEN ? ELSE activation_until END WHERE id=? AND version=? AND (level>=3 OR ?=1) AND "+guard,d.name.trim(),level,Number(d.active),Number(!!code),Number(!!code),code?await sha(code):null,Number(!!code),now()+86400,id,d.version,me.level,me.id,me.level);
+    const target=await one(db,"SELECT * FROM portal_users WHERE id=? AND (level>=3 OR ?=1)",id,me.level);
+    if(!target||target.version!==d.version)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
+    const [alias,email,name]=validProfile({name:d.name,username:d.username??target.alias??target.username,email:d.email??target.email});
+    const identityChanged=alias!==(target.alias||target.username)||email!==target.email;
+    const code=(d.reset||(!target.credential&&identityChanged))?random():null;
+    const invalidate=!!code||identityChanged||!d.active;
+    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,level=?,active=?,version=version+1,credential=CASE WHEN ?=1 THEN NULL ELSE credential END,activation=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation END,activation_until=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation_until END WHERE id=? AND version=? AND (level>=3 OR ?=1) AND "+guard,alias,email,name,level,Number(d.active),Number(!!code),Number(!!code),code?await sha(code):null,Number(invalidate),Number(!!code),now()+86400,Number(invalidate),id,d.version,me.level,me.id,me.level);
     if(!r.meta.changes)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
-    if(!d.active||code)await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);
+    if(invalidate)await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);
     return code?{code}:{ok:true};
   }
   fail(405,"Método no disponible.");
 }
-export default {async fetch(req,env){
+export default {async fetch(req,env,ctx){
   const origin=req.headers.get("Origin"),headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Type":"application/json; charset=utf-8","Vary":"Origin"};
   if(origin && origin!==originGH && origin!==new URL(req.url).origin)return new Response(null,{status:403,headers});
   if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Headers"]="Authorization, Content-Type";headers["Access-Control-Allow-Methods"]="GET,POST,PATCH,OPTIONS";}
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
   if(!new URL(req.url).pathname.startsWith("/api/"))return Response.redirect(home,302);
-  try{return new Response(JSON.stringify(await api(req,env)),{headers});}
+  try{return new Response(JSON.stringify(await api(req,env,ctx)),{headers});}
   catch(e){const duplicate=/unique constraint/i.test(String(e.message)+" "+String(e.cause));return new Response(JSON.stringify({error:duplicate?"Ese usuario o correo ya está registrado.":e.status?e.message:"El servicio de cuentas no está disponible."}),{status:duplicate?409:e.status||503,headers});}
 }};

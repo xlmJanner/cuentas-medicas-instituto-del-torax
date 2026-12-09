@@ -2,7 +2,7 @@
 const Users = (() => {
   let list = [];
   let currentId = "";
-  let requestId = 0;
+  let requestId = 0, identityEditing = false;
   const levels = () => Portal.level === 1 ? [1,2,3,4,5] : [3,4,5];
   const label = level => level + " · " + Portal.levels[level][0];
   const canEdit = u => !u.owner && u.username !== Portal.username && levels().includes(u.level);
@@ -14,10 +14,11 @@ const Users = (() => {
     try {
       const data=await Portal.request("/api/usuarios");
       const el=$("#user-list"); if(!el || seq!==requestId)return;
-      list=data.users;
+      list=data.users;identityEditing=data.identityEditing===true;
       if(!list.length){el.innerHTML='<p class="empty">Aún no hay usuarios en los niveles que administras.</p>';return;}
       el.innerHTML='<div class="tbl-wrap"><table class="tbl users-table"><thead><tr><th>Usuario</th><th>Nivel</th><th>Estado</th><th>Acción</th></tr></thead><tbody>'+list.map(u=>
-        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn"):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn"):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+      el.querySelector("[data-self-profile]")?.addEventListener("click",()=>document.getElementById("mi-cuenta").click());
     } catch(e) {const el=$("#user-list");if(el && seq===requestId){el.replaceChildren();const p=document.createElement("p");p.className="empty";p.textContent=e.message;el.append(p);const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Volver a cargar";retry.onclick=render;el.append(retry);}}
   }
   function edit(id) {
@@ -27,7 +28,7 @@ const Users = (() => {
     const chosen=u?.level || 5;
     const attrs=' class="input" required';
     const form='<form id="user-form"><div class="field"><label for="user-name">Nombre de la persona</label><input id="user-name" name="name" maxlength="80" '+attrs+' value="'+esc(u?.name || "")+'"></div>'+
-      (u?'<p class="body-copy">'+esc(u.username)+' · '+esc(u.email)+'</p>':'<div class="form-grid"><label class="field">Nombre de usuario<input name="username" class="input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" placeholder="ej. ana.perez" autocomplete="off" autocapitalize="none" required></label><label class="field">Correo<input name="email" class="input" type="email" maxlength="254" autocomplete="off" autocapitalize="none" required></label></div><p class="body-copy">Al crear la cuenta recibirás un enlace para que la persona elija su contraseña.</p>')+
+      (u&&!identityEditing?'<p class="body-copy">'+esc(u.username)+' · '+esc(u.email)+'</p><p class="note">La edición de usuario y correo requiere actualizar el servicio de cuentas.</p>':'<div class="form-grid"><label class="field">Nombre de usuario<input name="username" class="input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" placeholder="ej. ana.perez" value="'+esc(u?.username||"")+'" autocomplete="off" autocapitalize="none" required></label><label class="field">Correo<input name="email" class="input" type="email" maxlength="254" value="'+esc(u?.email||"")+'" autocomplete="off" autocapitalize="none" required></label></div>'+(!u?'<p class="body-copy">Al crear la cuenta recibirás un enlace para que la persona elija su contraseña.</p>':'<p class="note">Cambiar el correo revoca las sesiones y los enlaces de recuperación anteriores.</p>'))+
       '<label class="field">Nivel de permiso<select id="user-level" name="level">'+options(levels().map(n=>[n,label(n)]),chosen)+'</select></label><p id="role-description" class="body-copy">'+esc(Portal.levels[chosen][1])+'</p>'+
       (u?'<label class="checkrow"><input type="checkbox" name="active" '+(u.active?"checked":"")+'> Usuario activo</label><label class="checkrow"><input type="checkbox" name="reset"> Generar nuevo enlace para definir contraseña</label>':'')+
       '<p id="user-error" class="form-error" role="alert"></p><div class="actions">'+btn("close","Cancelar","close") .replace("<button ","<button type=\"button\" ")+'<button type="submit" class="btn primary">'+(u?"Guardar cambios":"Crear usuario")+'</button></div></form>';
@@ -39,12 +40,12 @@ const Users = (() => {
     event.preventDefault();
     const form=event.currentTarget,fields=new FormData(form),id=currentId,user=list.find(u=>u.id===id);
     const data={name:String(fields.get("name")).trim(),level:Number(fields.get("level"))};
-    if(id)Object.assign(data,{version:user.version,active:fields.has("active"),reset:fields.has("reset")});
+    if(id){Object.assign(data,{version:user.version,active:fields.has("active"),reset:fields.has("reset")});if(identityEditing)Object.assign(data,{username:fields.get("username"),email:fields.get("email")});}
     else Object.assign(data,{username:fields.get("username"),email:fields.get("email")});
     const submit=form.querySelector('[type="submit"]');submit.disabled=true;setError("user-error","");
     try{
       const outcome=await Portal.request(id?"/api/usuarios/"+encodeURIComponent(id):"/api/usuarios",{method:id?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-      $("#modal").close();notify(id?"Permisos del usuario actualizados.":"Usuario creado. Ya puedes compartirle el vínculo del equipo.");
+      $("#modal").close();notify(id?"Datos y permisos del usuario actualizados.":"Usuario creado. Ya puedes compartirle el vínculo del equipo.");
       if(view()==="usuarios") await render();
       if(outcome.code)Access.showInvite(outcome.code);
     }catch(e){setError("user-error",e.message);submit.disabled=false;}
