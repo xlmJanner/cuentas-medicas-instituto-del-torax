@@ -3,9 +3,10 @@ const Access=(()=>{
   const service="https://conciliamed-janner.xlmjanner.chatgpt.site";
   const address=new URL("./",location.href);
   let token="",me=null;
-  let activation=new URLSearchParams(location.hash.slice(1)).get("activar");
+  let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
+  let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261208-1";
+  const sessionKey="torax-session-v3", version="20261209-1";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -32,15 +33,15 @@ const Access=(()=>{
   other.onclick=()=>{forgetSaved();form.elements.username.focus();};
   loginMode();
   window.addEventListener("hashchange",()=>{
-    if(new URLSearchParams(location.hash.slice(1)).get("activar"))location.reload();
+    const params=new URLSearchParams(location.hash.slice(1));if(params.get("activar")||params.get("restablecer"))location.reload();
   });
   if(activation){
-    document.querySelector("#title").textContent="Crea tu contraseña";
+    document.querySelector("#title").textContent=reset?"Restablecer contraseña":"Crea tu contraseña";
     document.querySelector("#identidad").hidden=true;form.elements.username.required=false;
     form.elements.password.minLength=12;form.elements.password.autocomplete="new-password";
     document.querySelector("#etiqueta").textContent="Nueva contraseña · mínimo 12 caracteres";
     document.querySelector("#confirmacion").hidden=false;form.elements.confirm.required=true;
-    document.querySelector("#continuar").textContent="Activar mi acceso";
+    document.querySelector("#continuar").textContent=reset?"Guardar nueva contraseña":"Activar mi acceso";
   }
   async function response(path,opts={}){
     return fetch(service+path,{...opts,cache:"no-store",credentials:"omit",headers:{...opts.headers,...(token?{Authorization:"Bearer "+token}:{})}});
@@ -77,6 +78,17 @@ const Access=(()=>{
     document.getElementById("copiar").onclick=async()=>{input.select();try{await navigator.clipboard.writeText(url.href);notify("Enlace copiado.");}catch{notify("Selecciona y copia el enlace.");}};
   }
 
+  const recovery=form.querySelector(".login-recovery"),recoveryButton=document.querySelector("#enviar-recuperacion"),recoveryEmail=document.querySelector("#correo-recuperacion"),recoveryStatus=document.querySelector("#estado-recuperacion");
+  recovery.addEventListener("toggle",()=>{if(recovery.open){const login=form.elements.username.value.trim();if(login.includes("@")&&!recoveryEmail.value)recoveryEmail.value=login;recoveryEmail.focus();}});
+  recoveryEmail.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();recoveryButton.click();}});
+  recoveryButton.onclick=async()=>{
+    const email=recoveryEmail.value.trim();recoveryStatus.textContent="";
+    if(!email||!recoveryEmail.checkValidity()){recoveryStatus.textContent="Escribe un correo válido.";return;}
+    recoveryButton.disabled=true;
+    try{const state=await response("/api/estado").then(r=>r.json());if(state.recoveryEnabled!==true)throw Error("La recuperación por correo aún no está habilitada. Contacta al administrador.");
+      const result=await call("/api/recuperar",{email});recoveryStatus.textContent=result.message||"Si el correo está registrado, recibirás un enlace.";
+    }catch(err){recoveryStatus.textContent=err.message||"No se pudo solicitar el enlace.";}finally{recoveryButton.disabled=false;}
+  };
   if(!restoring)response("/api/estado",{headers:{"Content-Type":"application/json"}})
     .then(async res=>{if(!res.ok || !(await res.json()).disponible)throw Error();})
     .catch(()=>{form.querySelector("[role=status]").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
@@ -91,7 +103,7 @@ const Access=(()=>{
         me=await res.json();activeCookie=saved;tabWrite(token);await start(me);
       }else if(activation){
         if(form.elements.password.value!==form.elements.confirm.value)throw Error("Las contraseñas no coinciden.");
-        await call("/api/activar",{code:activation,password:form.elements.password.value});activation=null;history.replaceState(null,"",location.pathname+location.search);loginMode();
+        await call(reset?"/api/restablecer":"/api/activar",{code:activation,password:form.elements.password.value});if(reset){Dispositivo.forget();tabWrite("");}reset=null;activation=null;history.replaceState(null,"",location.pathname+location.search);loginMode();
         for(const toggle of form.querySelectorAll('.eye-control[aria-pressed="true"]'))toggle.click();
         form.reset();document.querySelector("#title").textContent="Iniciar sesión";document.querySelector("#identidad").hidden=false;form.elements.username.required=true;
         document.querySelector("#confirmacion").hidden=true;form.elements.confirm.required=false;form.elements.password.minLength=0;form.elements.password.autocomplete="current-password";document.querySelector("#etiqueta").textContent="Contraseña";button.textContent="Ingresar";feedback.textContent="Contraseña guardada. Ya puedes entrar.";form.elements.username.focus();
