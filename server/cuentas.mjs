@@ -119,18 +119,19 @@ async function api(req,env,ctx){
     if(!Object.hasOwn(permissions,k)||me.level>permissions[k])fail(403,"Tu nivel no permite esta operación.");return {level:me.level};
   }
   if(path==="/api/perfil"&&m==="PATCH"){
+    if(me.level>2)fail(403,"Solo Administración y Coordinación pueden editar perfiles.");
     const d=await body(req);const [alias,email,name]=validProfile(d);
     if(typeof d.current!=="string"||d.current.length>128)fail(400,"Indica tu contraseña actual.");
     await rate(db,req,me.id);
     if(!equal(me.credential,await credential(d.current,env.PORTAL_PEPPER,me.credential.split(".")[0])))fail(403,"Comprueba tu contraseña actual.");
     let next=me.credential;if(d.password){passwordPolicy(d.password);next=await credential(d.password,env.PORTAL_PEPPER);}
-    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND version=? AND active=1",alias,email,name,next,me.id,me.version);
+    const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND version=? AND active=1 AND level<=2",alias,email,name,next,me.id,me.version);
     if(!r.meta.changes)fail(409,"La cuenta cambió. Vuelve a intentarlo.");return {ok:true};
   }
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 ORDER BY level,name").bind(me.level).all();return {users:results.map(publicUser),identityEditing:true};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true};
   }
   const d=await body(req),level=d.level;
   if(!Number.isInteger(level)||level<1||level>5||(me.level===2&&level<3))fail(403,"Nivel no permitido.");

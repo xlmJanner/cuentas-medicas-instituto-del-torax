@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261209-1";
+  const sessionKey="torax-session-v3", version="20261209-3";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -63,10 +63,11 @@ const Access=(()=>{
       await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
     }
     document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");token="";location.replace(address.href);}};
-    document.querySelector("#mi-cuenta").onclick=profile;
+    const own=document.querySelector("#mi-cuenta");own.hidden=user.level>2;if(user.level<=2)own.onclick=profile;
     Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
   }
   function profile(){
+    if(!me||me.level>2)return;
     modal("Mi cuenta",'<form id="perfil"><label class="field">Nombre<input class="input" name="name" required maxlength="80"></label><label class="field">Nombre de usuario<input class="input" name="username" required minlength="3" maxlength="32"></label><label class="field">Correo<input class="input" name="email" type="email" required></label><label class="field">Contraseña actual<input class="input" name="current" type="password" autocomplete="current-password" required></label><label class="field">Nueva contraseña (opcional)<input class="input" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label><button class="btn primary">Guardar cambios</button><span role="alert"></span></form>');
     const f=document.querySelector("#perfil");prepararContrasenas(f);for(const k of ["name","username","email"])f.elements[k].value=me[k];
     f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button.btn.primary");b.disabled=true;try{await call("/api/perfil",Object.fromEntries(new FormData(f)),"PATCH");await call("/api/salir",{}).catch(()=>{});Dispositivo.forget();tabWrite("");location.replace(address.href);}catch(err){f.querySelector('[role=alert]').textContent=err.message;b.disabled=false;}};
@@ -83,7 +84,7 @@ const Access=(()=>{
   recoveryEmail.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();recoveryButton.click();}});
   recoveryButton.onclick=async()=>{
     const email=recoveryEmail.value.trim();recoveryStatus.textContent="";
-    if(!email||!recoveryEmail.checkValidity()){recoveryStatus.textContent="Escribe un correo válido.";return;}
+    if(!email||email.length>254||!(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))){recoveryStatus.textContent="Escribe un correo válido.";return;}
     recoveryButton.disabled=true;
     try{const state=await response("/api/estado").then(r=>r.json());if(state.recoveryEnabled!==true)throw Error("La recuperación por correo aún no está habilitada. Contacta al administrador.");
       const result=await call("/api/recuperar",{email});recoveryStatus.textContent=result.message||"Si el correo está registrado, recibirás un enlace.";
@@ -91,9 +92,9 @@ const Access=(()=>{
   };
   if(!restoring)response("/api/estado",{headers:{"Content-Type":"application/json"}})
     .then(async res=>{if(!res.ok || !(await res.json()).disponible)throw Error();})
-    .catch(()=>{form.querySelector("[role=status]").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
+    .catch(()=>{form.querySelector("#mensaje").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
   form.onsubmit=async e=>{
-    e.preventDefault();const button=submit,feedback=form.querySelector("[role=status]");feedback.textContent="";button.disabled=true;
+    e.preventDefault();const button=submit,feedback=form.querySelector("#mensaje");feedback.textContent="";button.disabled=true;
     try{
       if(restoring && !activation){
         try{token=tabToken||await Dispositivo.recover(saved);}catch{forgetSaved();throw Error("Ingresa tu contraseña para continuar.");}
