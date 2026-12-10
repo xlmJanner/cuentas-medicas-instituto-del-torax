@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261209-8";
+  const sessionKey="torax-session-v3", version="20261209-9";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -59,7 +59,7 @@ const Access=(()=>{
     body.className="";body.dataset.user=user.username;body.dataset.level=user.level;body.dataset.archive=String(user.filesEnabled===true);
     body.querySelector("#usuario-menu").textContent=user.name;
     body.querySelector(".account-chip")?.remove();
-    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"workspace.js","app.js"]){
+    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"productividad.js","workspace.js","app.js"]){
       await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
     }
     document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");token="";location.replace(address.href);}};
