@@ -50,7 +50,7 @@ const Users = (() => {
     const submit=form.querySelector('[type="submit"]');submit.disabled=true;setError("user-error","");
     try{
       const outcome=await Portal.request(id?"/api/usuarios/"+encodeURIComponent(id):"/api/usuarios",{method:id?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-      $("#modal").close();notify(id?"Datos y permisos del usuario actualizados.":"Usuario creado. Ya puedes compartirle el vínculo del equipo.");
+      $("#modal").close();notify(outcome.sent?"Invitación enviada al correo registrado.":outcome.code?"Cuenta guardada. Comparte el enlace manual de activación.":id?"Datos y permisos del usuario actualizados.":"Usuario creado.");
       if(view()==="usuarios") await render();
       if(outcome.code)Access.showInvite(outcome.code);
     }catch(e){setError("user-error",e.message);submit.disabled=false;}
