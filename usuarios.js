@@ -2,7 +2,7 @@
 const Users = (() => {
   let list = [];
   let currentId = "";
-  let requestId = 0, identityEditing = false, accountDeletion=false, ownerDeletion=false;
+  let requestId = 0, identityEditing = false, accountDeletion=false, ownerDeletion=false,sessionRevocation=false;
   const levels = () => Portal.level === 1 ? [1,2,3,4,5] : [3,4,5];
   const label = level => level + " · " + Portal.levels[level][0];
   const canEdit = u => Portal.canManage && u.username !== Portal.username && levels().includes(u.level) && (!u.owner||(Portal.level===1&&identityEditing));
@@ -16,11 +16,12 @@ const Users = (() => {
     try {
       const data=await Portal.request("/api/usuarios");
       const el=$("#user-list"); if(!el || seq!==requestId)return;
-      list=data.users;identityEditing=data.identityEditing===true;accountDeletion=data.accountDeletion===true;ownerDeletion=data.ownerDeletion===true;
+      list=data.users;identityEditing=data.identityEditing===true;accountDeletion=data.accountDeletion===true;ownerDeletion=data.ownerDeletion===true;sessionRevocation=data.sessionRevocation===true;
       if(!list.length){el.innerHTML='<p class="empty">Aún no hay usuarios en los niveles que administras.</p>';return;}
       el.innerHTML='<div class="tbl-wrap"><table class="tbl users-table"><thead><tr><th>Usuario</th><th>Nivel</th><th>Estado</th><th>Acción</th></tr></thead><tbody>'+list.map(u=>
-        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn")+(canDelete(u)?btn("user-delete-"+u.id,"Eliminar","trash","btn"):""):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn")+(canDelete(u)?btn("user-delete-"+u.id,"Eliminar","trash","btn"):"")+(sessionRevocation?' <button type="button" class="btn" data-revoke="'+esc(u.id)+'">Cerrar sesiones</button>':""):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
       if(!identityEditing||!accountDeletion||!ownerDeletion){const note=document.createElement("p");note.className="note";note.style.padding="12px";note.textContent="El servicio de cuentas todavía no tiene la última actualización de permisos. Algunas acciones no están disponibles hasta actualizar el servidor.";el.prepend(note);}
+      el.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{if(!confirm("¿Cerrar todas las sesiones de esta cuenta?"))return;b.disabled=true;try{await Portal.request("/api/usuarios/"+encodeURIComponent(b.dataset.revoke)+"/sesiones",{method:"DELETE"});notify("Sesiones revocadas.");}catch(e){notify(e.message);}finally{b.disabled=false;}});
       el.querySelector("[data-self-profile]")?.addEventListener("click",()=>document.getElementById("mi-cuenta").click());
     } catch(e) {const el=$("#user-list");if(el && seq===requestId){el.replaceChildren();const p=document.createElement("p");p.className="empty";p.textContent=e.message;el.append(p);const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Volver a cargar";retry.onclick=render;el.append(retry);}}
   }
