@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261209-7";
+  const sessionKey="torax-session-v3", version="20261209-8";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
