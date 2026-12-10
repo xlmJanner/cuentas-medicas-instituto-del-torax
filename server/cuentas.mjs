@@ -67,7 +67,7 @@ async function archiveApi(req,env,me,path,m){
  if(path==="/api/archivos"&&m==="GET"){
   const cursor=new URL(req.url).searchParams.get("cursor");
   const page=await bucket.list({prefix,limit:100,include:["customMetadata"],...(cursor?{cursor}:{})});
-  return {files:page.objects.map(o=>({id:o.key.slice(prefix.length),name:o.customMetadata?.name||"Archivo",size:Number(o.customMetadata?.size)||0,created:o.uploaded.toISOString()})),cursor:page.truncated?page.cursor:null};
+  return {files:page.objects.map(o=>({id:o.key.slice(prefix.length),name:o.customMetadata?.name||"Archivo",size:Number(o.customMetadata?.size)||0,created:o.uploaded.toISOString(),uploader:o.customMetadata?.uploader||null})),cursor:page.truncated?page.cursor:null};
  }
  if(path==="/api/archivos"&&m==="POST"){
   let name;try{name=decodeURIComponent(req.headers.get("X-File-Name")||"");}catch{fail(400,"Nombre no válido.");}
@@ -76,7 +76,7 @@ async function archiveApi(req,env,me,path,m){
   const objectId=await sha(name+"\n"+digest),key=prefix+objectId;
   if(await bucket.head(key))return {id:objectId,existing:true};
   const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:encoder.encode(objectId)},await fileKey(env),bytes);
-  await bucket.put(key,encrypted,{customMetadata:{name,size:String(bytes.byteLength),iv:hex(iv)},httpMetadata:{contentType:"application/octet-stream"}});
+  await bucket.put(key,encrypted,{customMetadata:{name,size:String(bytes.byteLength),iv:hex(iv),uploader:me.id},httpMetadata:{contentType:"application/octet-stream"}});
   return {id:objectId,existing:false};
  }
  if(!/^[a-f0-9]{64}$/.test(id))fail(404,"Archivo no disponible.");
@@ -138,6 +138,31 @@ async function productivityApi(req,env,me,path,m){
  const id=path.split("/").pop();if(!/^[a-f0-9-]{36}$/.test(id))fail(404,"Pendiente no disponible.");
  if(m==="PATCH"){const d=await body(req);if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=? WHERE id=? AND owner=?",Number(d.done),id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
  if(m==="DELETE"){const r=await run(db,"DELETE FROM portal_tasks_v1 WHERE id=? AND owner=?",id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+ fail(405,"Método no disponible.");
+}
+
+
+async function templatesApi(req,env,me,path,m){
+ if(me.level>4)fail(403,"Tu nivel no permite usar plantillas.");
+ const db=env.DB;
+ await run(db,"CREATE TABLE IF NOT EXISTS portal_templates_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, config TEXT NOT NULL, created INTEGER NOT NULL)");
+ if(path==="/api/plantillas"&&m==="GET"){
+  const {results}=await db.prepare("SELECT id,label,config,created FROM portal_templates_v1 WHERE owner=? ORDER BY created DESC LIMIT 30").bind(me.id).all();return {templates:results.map(t=>({...t,config:JSON.parse(t.config)}))};
+ }
+ if(path==="/api/plantillas"&&m==="POST"){
+  const d=await body(req),label=String(d.label||"").trim(),c=d.config;
+  const column=n=>Number.isInteger(n)&&n>=0&&n<512;
+  const modes=new Set(["text","exact","number","cop","date","numeric","money","document","strict","flex"]);
+  const pair=(p,field)=>p&&column(p.a)&&column(p.b)&&(!field||typeof p.mode==="string"&&/^[a-zA-Z0-9_-]{1,30}$/.test(p.mode));
+  if(!label||label.length>80||!c||!Array.isArray(c.keys)||!c.keys.length||c.keys.length>20||!c.keys.every(p=>pair(p,false))||!Array.isArray(c.fields)||c.fields.length>50||!c.fields.every(p=>pair(p,true)))fail(400,"Configuración de columnas inválida.");
+  // Solo se almacenan índices y modos; nunca encabezados ni filas.
+  const config={keys:c.keys.map(p=>({a:p.a,b:p.b})),fields:c.fields.map(p=>({a:p.a,b:p.b,mode:p.mode}))};
+  const count=await one(db,"SELECT COUNT(*) AS n FROM portal_templates_v1 WHERE owner=?",me.id);if(count.n>=30)fail(409,"Límite de 30 plantillas.");
+  const id=crypto.randomUUID();await run(db,"INSERT INTO portal_templates_v1 VALUES (?,?,?,?,?)",id,me.id,label,JSON.stringify(config),now());return {id};
+ }
+ if(m==="DELETE"&&path!=="/api/plantillas"){
+  const id=path.split("/").pop();const r=await run(db,"DELETE FROM portal_templates_v1 WHERE id=? AND owner=?",id,me.id);if(!r.meta.changes)fail(404,"Plantilla no disponible.");return {ok:true};
+ }
  fail(405,"Método no disponible.");
 }
 
@@ -205,6 +230,7 @@ async function api(req,env,ctx){
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);
+  if(/^\/api\/plantillas(?:\/[a-f0-9-]{36})?$/.test(path))return templatesApi(req,env,me,path,m);
   if(/^\/api\/pendientes(?:\/[a-f0-9-]{36})?$/.test(path))return productivityApi(req,env,me,path,m);
   if(/^\/api\/archivos(?:\/[a-f0-9]{64})?$/.test(path)){
     const result=await archiveApi(req,env,me,path,m);
@@ -227,10 +253,17 @@ async function api(req,env,ctx){
     const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND version=? AND active=1 AND level<=2",alias,email,name,next,me.id,me.version);
     if(!r.meta.changes)fail(409,"La cuenta cambió. Vuelve a intentarlo.");return {ok:true};
   }
+  if(/^\/api\/usuarios\/[a-z0-9-]+\/sesiones$/.test(path)&&m==="DELETE"){
+    if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
+    const id=path.split("/")[3];if(id===me.id)fail(400,"Usa Cerrar sesión para tu propia cuenta.");
+    const target=await one(db,"SELECT id FROM portal_users WHERE id=? AND (?=1 OR level>=3)",id,me.level);if(!target)fail(404,"Cuenta no disponible.");
+    await run(db,"DELETE FROM portal_sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM portal_users WHERE id=? AND (?=1 OR level>=3))",id,id,me.level);
+    return {ok:true};
+  }
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true,ownerDeletion:true};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true,ownerDeletion:true,sessionRevocation:true};
   }
   if(m==="DELETE"&&path!=="/api/usuarios"){
     const id=path.split("/").pop(),d=await body(req);
