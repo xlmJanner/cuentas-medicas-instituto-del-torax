@@ -46,12 +46,12 @@ function moduleTabs(v){
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
 const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"]]:[])];
-const billingNav=Portal.canCross?[["radicacion","Radicación","upload"],["autorizaciones","Autorizaciones","shield"]]:[];
+
 const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Radicación y autorizaciones","file",billingNav)+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 }else{
