@@ -30,12 +30,25 @@ function view() {
   if(typeof Workspace!=="undefined"&&Workspace.allowed(requested))return requested;
   return typeof Workspace!=="undefined"?"inicio":Portal.start;
 }
+
+// Las rutas anteriores siguen funcionando; cada familia tiene un único acceso lateral.
+const moduleGroups=[
+ {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"],["configuracion","Plantillas"]]},
+ {id:"excel",title:"Herramientas de Excel",tabs:[["excel","Herramientas"],["validacion","Validación de bases"]]},
+ {id:"glosas",title:"Glosas y devoluciones",tabs:[["glosas","Glosas"],["devoluciones","Devoluciones"]]}
+];
+const moduleFor=v=>Portal.canCross?moduleGroups.find(g=>g.tabs.some(([id])=>id===v)):undefined;
+function moduleTabs(v){
+ const group=moduleFor(v);if(!group)return "";
+ return '<nav class="workspace-tabs module-tabs" aria-label="'+esc(group.title)+'">'+group.tabs.map(([id,label])=>'<a href="#'+id+'"'+(id===v?' aria-current="page"':'')+'>'+esc(label)+'</a>').join("")+'</nav>';
+}
+
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
-const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"],["multicruce","Cruce múltiple","layers"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"],["validacion","Validación de bases","check"]]:[])];
+const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"]]:[])];
 const billingNav=Portal.canCross?[["facturacion","Facturación","file"],["fevrips","RIPS y SISPRO","file"],["radicacion","Radicación","upload"],["autorizaciones","Autorizaciones","shield"]]:[];
-const followNav=Portal.canCross?[["glosas","Glosas","alert"],["devoluciones","Devoluciones","left"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
-const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"],["configuracion","Configuración","settings"]]:[])];
+const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
+const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
 sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Facturación y RIPS","file",billingNav)+navSection("Seguimiento de cuentas","intersect",followNav)+navSection("Administración","settings",adminNav));
@@ -45,7 +58,7 @@ $(".brand").href="#inicio";
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
 document.querySelector('[data-nav="cruce"]').hidden=!Portal.canCross;
 document.querySelector('[data-nav="bases"]').hidden=!Portal.canCross;
-if(Portal.canCross)document.querySelector('[data-nav="cruce"]').insertAdjacentHTML("afterend",'<a class="nav-link" href="#multicruce" data-nav="multicruce">'+ic("layers")+'Cruce múltiple</a>');
+
 if(Portal.canExport){
   document.querySelector('[data-nav="bases"]').insertAdjacentHTML("afterend",'<a class="nav-link" href="#duplicados" data-nav="duplicados">'+ic("filter")+'Quitar duplicados</a>');
 }
@@ -80,11 +93,11 @@ function cards(){
  return '<div class="upload-panel panel"><div class="upload-config"><label class="field">Cargar en<select id="upload-target">'+options([[0,"Base 1"],[1,"Base 2"]],suggested)+'</select></label></div><button type="button" class="upload-zone" data-do="uploadSelected" data-drop-selected>'+ic("upload")+'<strong>Seleccionar archivo</strong><span>Arrastra o haz clic para seleccionar</span><small>Excel (.xlsx), CSV, TSV o TXT</small></button></div><div class="upload-panel panel"><div class="section-heading"><h2>Archivos cargados</h2><small>'+bases.filter(Boolean).length+' de 2 bases</small></div><div class="tbl-wrap upload-table"><table class="tbl"><thead><tr><th>Base</th><th>Archivo</th><th>Fecha de carga</th><th>Registros</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+bases.map((b,i)=>'<tr data-drop="'+i+'"><td>Base '+(i+1)+'</td><td class="file-name-cell"><strong>'+esc(b?.name||"Sin archivo")+'</strong><small>'+esc(b?.sheet||"")+'</small></td><td>'+fileDate(b?.loadedAt)+'</td><td>'+(b?b.rows.length.toLocaleString("es-CO"):"—")+'</td><td>'+fileBadge(b?.demo?"Ejemplo":b?"Cargado":"Pendiente",!!b&&!b.demo)+'</td><td><div class="file-actions">'+fileAction("upload"+i,b?"Cambiar archivo":"Cargar archivo","upload")+fileAction("preview"+i,"Vista previa","eye",!b)+(Portal.canExport?fileAction("downloadBase"+i,"Descargar Excel","download",!b):"")+fileAction("removeBase"+i,"Retirar archivo","trash",!b)+'</div></td></tr>').join("")+'</tbody></table></div><p class="file-note">Los archivos se procesan en esta pestaña y no se guardan al recargar.</p></div>';
 }
 function render(){
- const v=view();$("#crumb").textContent=titles[v];document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ const v=view(),module=moduleFor(v),heading=module?.title||titles[v];$("#crumb").textContent=heading;document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===(module?.id||v))a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  document.querySelectorAll(".nav-folder").forEach(folder=>{const current=!!folder.querySelector("[aria-current=page]");folder.classList.toggle("has-current",current);if(current)folder.open=true;else if(v==="inicio")folder.open=false;});
- if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(titles[v])+'</h1><p>Gestión de cuentas médicas · EPS SURA</p></div></section><div id="work"></div>';Workspace.render($("#work"),v);return;}
+ if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(heading)+'</h1><p>Gestión de cuentas médicas · EPS SURA</p></div></section>'+moduleTabs(v)+'<div id="work"></div>';Workspace.render($("#work"),v);return;}
  const desc={multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de EPS SURA.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y del contrato con EPS SURA.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
- $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+titles[v]+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section><div id="work"></div>';
+ $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
  if(v==="multicruce"){Multi.render($("#work"));return;}
  if(v==="consulta"){lookupForm();if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}

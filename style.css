@@ -83,3 +83,9 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 .work-fold{border:1px solid var(--line);border-radius:9px;padding:0 12px;margin:10px 0;background:white}.work-fold>summary{cursor:pointer;padding:12px 0;font-size:.85rem;font-weight:650;color:var(--primary)}.work-fold[open]>summary{border-bottom:1px solid var(--line);margin-bottom:12px}.work-fold[open]{padding-bottom:12px}
 .home-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:14px}.home-shortcuts a{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:15px 12px;font-size:.89rem;font-weight:600;color:var(--sub)}.home-shortcuts a:hover{background:var(--pale);color:var(--primary)}.home-shortcuts a .ico{color:var(--primary)}
 @media(max-width:650px){#page>.hero>.hero-copy{padding:2px 0}#page>.hero h1{font-size:1.5rem}.workspace-tabs button{padding:8px 10px;font-size:.8rem}.home-shortcuts{grid-template-columns:repeat(auto-fit,minmax(136px,1fr))}#page .form-card{padding:13px}}
+
+/* Navegación interna de módulos: un acceso lateral, varias operaciones. */
+.module-tabs a{white-space:nowrap;display:inline-flex;align-items:center;min-height:38px;padding:9px 13px;border-radius:7px;font-size:.85rem;font-weight:600;color:var(--muted)}
+.module-tabs a:hover{background:#eef4fb;color:var(--primary)}
+.module-tabs a[aria-current=page]{background:var(--pale);color:var(--primary)}
+@media(max-width:650px){.module-tabs a{padding:8px 10px;font-size:.8rem}}
