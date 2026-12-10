@@ -43,5 +43,19 @@ const Productivity=(()=>{
    record(audit?"Auditoría":"Automatización",rows.length);const out=q(root,"flow-result");out.innerHTML=note(b.rows.length+" filas de entrada · "+rows.length+" de salida")+table(headers,rows.slice(0,30))+(Portal.canExport?btn("flow-export","Exportar Excel"):"");const exp=q(out,"flow-export");if(exp)exp.onclick=async()=>{if(!await Portal.authorize("exportacion")||!root.isConnected)return;try{const url=URL.createObjectURL(F.xlsxReport([headers,...rows])),a=document.createElement("a");a.href=url;a.download=(audit?"auditoria":"limpieza")+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);record("Exportación",rows.length);}catch(e){notify(e.message);}};
   };
  }
- return {record,history,tasks,workflow};
+ 
+ async function templates(root){
+  root.innerHTML=panel("Plantillas privadas del servidor",note("Solo se guardan los índices de columnas y modos de comparación. Usa nombres administrativos, sin datos de pacientes. Antes de aplicar, comprueba que las columnas de tus archivos tengan el mismo orden.")+'<form id="pt-form"><label class="field">Nombre de plantilla<input class="input" name="label" maxlength="80" required></label><button class="btn primary">Guardar configuración actual</button></form>'+btn("pt-refresh","Actualizar")+'<div id="pt-result" role="status"></div>');
+  const refresh=async()=>{const out=q(root,"pt-result");try{const {templates}=await api("/api/plantillas");if(!root.isConnected)return;
+   out.innerHTML=templates.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Plantilla</th><th>Claves</th><th>Campos</th><th>Acciones</th></tr></thead><tbody>'+templates.map(t=>'<tr><td>'+esc(t.label)+'</td><td>'+t.config.keys.length+'</td><td>'+t.config.fields.length+'</td><td><button class="btn" data-apply="'+esc(t.id)+'">Aplicar</button> <button class="btn" data-remove="'+esc(t.id)+'">Eliminar</button></td></tr>').join("")+'</tbody></table></div>':note("Todavía no tienes plantillas guardadas.");
+   out.onclick=async e=>{const b=e.target.closest("button");if(!b)return;try{if(b.dataset.remove){if(!confirm("¿Eliminar plantilla?"))return;await api("/api/plantillas/"+b.dataset.remove,"DELETE");await refresh();return;}
+    const t=templates.find(t=>t.id===b.dataset.apply);if(!t||!bases.every(x=>x&&!x.demo))throw Error("Carga primero dos bases reales.");if(!await Portal.authorize("cruce")||!root.isConnected)return;E.checkConfig(bases,t.config);
+    const pairs=[...t.config.keys,...t.config.fields].map(p=>bases[0].headers[p.a]+" ↔ "+bases[1].headers[p.b]).join("\n");if(!confirm("Verifica las columnas antes de aplicar:\n"+pairs))return;cfg=structuredClone(t.config);groups=null;visible=[];record("Plantilla",1);location.hash="#cruce";
+   }catch(err){notify(err.message);}};
+  }catch(e){out.textContent="Servicio de plantillas no disponible: "+e.message;}};
+  q(root,"pt-form").onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector("button");b.disabled=true;try{if(!bases.every(x=>x&&!x.demo))throw Error("Carga y configura dos bases reales.");E.checkConfig(bases,cfg);await api("/api/plantillas","POST",{label:new FormData(form).get("label"),config:cfg});record("Plantilla",1);form.reset();await refresh();}catch(err){notify(err.message);}finally{b.disabled=false;}};
+  q(root,"pt-refresh").onclick=refresh;await refresh();
+ }
+
+ return {record,history,tasks,workflow,templates};
 })();
