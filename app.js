@@ -5,6 +5,7 @@ let rawMode="all",rawColumn=0,rawRows=[];
 const dedupBackups=new WeakMap();
 let dedupPlan=null;
 function deduplicateRecords(base,columns,keepLast=false){
+  if(keepLast==="complete"){const ranked=base.rows.map((row,index)=>({row,index,filled:row.v.filter(v=>String(v??"").trim()!=="").length})).sort((a,b)=>b.filled-a.filled||a.index-b.index);const r=deduplicateRecords({...base,rows:ranked.map(x=>x.row)},columns,false),order=new Map(base.rows.map((row,index)=>[row,index]));r.kept.sort((a,b)=>order.get(a)-order.get(b));r.removed.sort((a,b)=>order.get(a)-order.get(b));return r;}
   if(!columns.length||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=base.headers.length))throw Error("Selecciona columnas distintas y válidas.");
   const seen=new Set(), kept=[], removed=[];
   let missing=0;
@@ -51,7 +52,7 @@ const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pa
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["auditoria","Auditoría de bases","shield"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["configuracion","Plantillas","file"],["pendientes","Mis pendientes","book"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 }else{
@@ -100,7 +101,7 @@ function render(){
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
  if(v==="multicruce"){Multi.render($("#work"));return;}
- if(v==="consulta"){lookupForm();if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
+ if(v==="consulta"){lookupForm();if(Portal.canCross){Archive.mount($("#work"),file=>pick(file,bases[0]&&!bases[0].demo?1:0));}if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
  if(Portal.canCross)Archive.mount($("#work"),file=>pick(file,Number($("#upload-target").value)));
  if(v==="bases"||v==="duplicados"){if(v==="duplicados")$("#work").insertAdjacentHTML("beforeend",'<div class="note">'+ic("info")+'Selecciona o carga una base y pulsa Quitar duplicados. Puedes conservar el primer o último registro, deshacer la limpieza y exportar el resultado.</div>');baseTable();return;}
@@ -143,7 +144,7 @@ function dedupDialog(plan){
   try{
     if(plan.doc==="")throw Error("Selecciona la columna del documento.");
     const columns=[plan.doc,plan.type,plan.extra].filter(v=>v!=="").map(Number);
-    const r=deduplicateRecords(b,columns,plan.keep==="last");
+    const r=deduplicateRecords(b,columns,plan.keep==="complete"?"complete":plan.keep==="last");
     valid=r.removed.length>0;
     result='<div class="note">'+esc(b.rows.length.toLocaleString("es-CO"))+' registros originales · '+esc(r.kept.length.toLocaleString("es-CO"))+' se conservan · '+esc(r.removed.length.toLocaleString("es-CO"))+' se retiran.</div>'+
       (r.missing?'<p class="body-copy">'+r.missing+' filas con alguna clave vacía se conservan para revisión.</p>':'')+
@@ -154,7 +155,7 @@ function dedupDialog(plan){
     '<div class="form-grid"><label class="field">Documento del paciente<select id="dedupDoc">'+options([["","Seleccionar columna"],...b.headers.map((h,i)=>[i,h])],plan.doc)+'</select></label>'+
     '<label class="field">Tipo de documento (opcional)<select id="dedupType">'+extra(plan.type)+'</select></label>'+
     '<label class="field">Otra clave (ej. factura, opcional)<select id="dedupExtra">'+extra(plan.extra)+'</select></label>'+
-    '<label class="field">Registro que se conserva<select id="dedupKeep">'+options([["first","Primera aparición"],["last","Última aparición"]],plan.keep)+'</select></label></div>'+result,
+    '<label class="field">Registro que se conserva<select id="dedupKeep">'+options([["first","Primera aparición"],["last","Última aparición"],["complete","Registro más completo"]],plan.keep)+'</select></label></div>'+result,
     btn("close","Cancelar","close")+btn("dedupApply","Quitar duplicados de esta base","check","btn primary",!valid));
 }
 function refreshAfterDedup(){
@@ -222,7 +223,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    if(!p||!await Portal.authorize("exportacion")||dedupPlan!==p||!$("#modal").open||bases[p.side]!==p.base||view()!=="duplicados"||baseSide!==p.side)return;
    try{
      if(p.doc==="")throw Error("Selecciona la columna del documento.");
-     const r=deduplicateRecords(p.base,[p.doc,p.type,p.extra].filter(v=>v!=="").map(Number),p.keep==="last");
+     const r=deduplicateRecords(p.base,[p.doc,p.type,p.extra].filter(v=>v!=="").map(Number),p.keep==="complete"?"complete":p.keep==="last");
      if(!r.removed.length)return;
      const clean={...p.base,rows:r.kept};
      dedupBackups.set(clean,p.base);bases[p.side]=clean;dedupPlan=null;$("#modal").close();refreshAfterDedup();
@@ -256,7 +257,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
 });
 document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;page=0;results();}});
 document.addEventListener("change",e=>{const t=e.target;if(dedupPlan&&["dedupDoc","dedupType","dedupExtra","dedupKeep"].includes(t.id)){const k={dedupDoc:"doc",dedupType:"type",dedupExtra:"extra",dedupKeep:"keep"}[t.id];dedupPlan[k]=t.value;dedupDialog(dedupPlan);return;}if(t.id==="rawColumn"||t.id==="rawMode"){if(t.id==="rawColumn")rawColumn=+t.value;else rawMode=t.value;basePage=0;render();return;}if(t.id==="upload-file"&&t.files[0])pick(t.files[0],target);if(t.id==="filter"){filter=t.value;page=0;render();}if(t.dataset.p){const [k,i,s]=t.dataset.p.split(" ");draft[k][i][s]=s==="mode"?t.value:+t.value;}if(t.id==="sheet"||t.id==="sep"){if(t.id==="sheet")pending.index=+t.value;else pending.sep=t.value;pending.header=1;importPreview();}if(t.id==="headerrow"){pending.header=Math.max(1,Math.floor(+t.value)||1);importDialog();}});
-document.addEventListener("submit",async e=>{if(e.target.id!=="lookform")return;e.preventDefault();if(!await Portal.authorize("consulta")||view()!=="consulta")return;const q=$("#lookq").value.trim(),partial=Portal.canCross&&$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();});
+document.addEventListener("submit",async e=>{if(e.target.id!=="lookform")return;e.preventDefault();if(!await Portal.authorize("consulta")||view()!=="consulta")return;const q=$("#lookq").value.trim(),partial=Portal.canCross&&$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();Workspace.record("Consulta",lookup.rows.reduce((n,rows)=>n+rows.length,0));});
 document.addEventListener("dragover",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(zone){e.preventDefault();zone.classList.add("drag");}});
 document.addEventListener("dragleave",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(zone&&!zone.contains(e.relatedTarget))zone.classList.remove("drag");});
 document.addEventListener("drop",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(!zone)return;e.preventDefault();zone.classList.remove("drag");const files=e.dataTransfer.files;if(!files.length)return;if(zone.hasAttribute("data-file-zone")){const input=zone.querySelector('input[type="file"]');if(!input||input.disabled)return;try{const transfer=new DataTransfer();for(const file of Array.from(files).slice(0,input.multiple?files.length:1))transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));}catch{notify("Selecciona el archivo mediante el botón de carga.");}return;}if(files.length>1)notify("Se cargará el primer archivo en la base seleccionada.");pick(files[0],zone.hasAttribute("data-drop-selected")?Number($("#upload-target").value):Number(zone.dataset.drop));});
