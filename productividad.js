@@ -57,5 +57,25 @@ const Productivity=(()=>{
   q(root,"pt-refresh").onclick=refresh;await refresh();
  }
 
- return {record,history,tasks,workflow,templates};
+ 
+ async function batchLookup(root){
+  const section=document.createElement("section");section.className="section panel form-card";root.append(section);
+  section.innerHTML='<h2>Consulta por lotes en archivos guardados</h2>'+note("Busca hasta 100 valores exactos, uno por línea, en hasta ocho archivos privados seleccionados. No altera las bases activas. La hoja y la fila de encabezados se aplican a todos los archivos.")+'<div id="bl-files" role="status">Consultando archivo privado…</div>';
+  const filesEl=q(section,"bl-files");
+  if(!Archive.enabled){filesEl.textContent="El almacenamiento privado aún no está habilitado.";return;}
+  let items;try{items=await Archive.list();if(!section.isConnected)return;}catch(e){filesEl.textContent=e.message;return;}
+  filesEl.innerHTML='<label class="field">Archivos privados (selección múltiple)<select class="input" id="bl-select" multiple size="5">'+options(items.map((x,i)=>[i,x.name]),"")+'</select></label><label class="field">Documentos o valores, uno por línea<textarea class="input" id="bl-values" rows="4" maxlength="5000"></textarea></label><div class="form-grid"><label class="field">Encabezado de identificación (vacío: detectar documento)<input class="input" id="bl-column" maxlength="100"></label><label class="field">Número de hoja<input class="input" type="number" min="1" max="100" id="bl-sheet" value="1"></label><label class="field">Fila de encabezados<input class="input" type="number" min="1" max="1000" id="bl-header" value="1"></label></div>'+btn("bl-run","Buscar")+'<div id="bl-result" role="status"></div>';
+  q(section,"bl-run").onclick=async()=>{const b=q(section,"bl-run"),out=q(section,"bl-result");b.disabled=true;out.replaceChildren();
+   try{if(!await Portal.authorize("consulta")||!section.isConnected)return;const selected=[...q(section,"bl-select").selectedOptions].map(o=>items[+o.value]);const values=new Set(q(section,"bl-values").value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean));const sheet=+q(section,"bl-sheet").value-1,header=+q(section,"bl-header").value,column=q(section,"bl-column").value.trim();
+    if(!selected.length||selected.length>8||!values.size||values.size>100||!Number.isInteger(sheet)||sheet<0||sheet>99||!Number.isInteger(header)||header<1||header>1000)throw Error("Selecciona 1 a 8 archivos, 1 a 100 valores y una hoja y fila válidas.");
+    let total=0;for(const item of selected){if(!section.isConnected)return;const box=document.createElement("div");box.className="section";box.textContent="Revisando "+item.name+"…";out.append(box);
+     try{const file=await Archive.get(item),book=await F.openFile(file);if(sheet>=book.sheets.length)throw Error("La hoja seleccionada no existe.");const base=E.makeBase(await book.sheet(sheet),item.name,header,book.sheets[sheet]);const candidates=base.headers.map((h,i)=>({h,i})).filter(x=>column?E.fold(x.h)===E.fold(column):E.family(x.h)==="#0");if(candidates.length!==1)throw Error("No se encontró una columna de identificación única. Indica su encabezado exacto.");const idx=candidates[0].i;let n=0;const found=[];for(const row of base.rows){if(values.has(String(row.v[idx]??"").trim())){n++;if(found.length<2000)found.push(row);}}total+=n;
+      box.innerHTML='<h3>'+esc(item.name)+'</h3>'+note(n+" registros encontrados · columna "+candidates[0].h+(n>2000?" · resultados limitados a 2.000 filas":""))+(found.length?table(["Fila",...base.headers],found.slice(0,20).map(row=>[row.n,...row.v])):"")+(Portal.canExport&&found.length?'<button type="button" class="btn">Exportar '+found.length+' filas</button>':"");
+      const exp=box.querySelector("button");if(exp)exp.onclick=async()=>{if(!await Portal.authorize("exportacion")||!section.isConnected)return;try{const url=URL.createObjectURL(F.xlsxReport([base.headers,...found.map(row=>row.v)])),a=document.createElement("a");a.href=url;a.download="Consulta_lotes.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);record("Exportación",found.length);}catch(e){notify(e.message);}};
+     }catch(e){box.textContent=item.name+": "+e.message;}
+    }record("Consulta por lotes",total);
+   }catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
+ }
+
+ return {record,history,tasks,workflow,templates,batchLookup};
 })();
