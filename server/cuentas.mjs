@@ -31,7 +31,7 @@ async function rate(db,req,identifier,accountMax=20,ipMax=160){
 }
 async function setup(env){
   if(!env.PORTAL_OWNER_EMAIL||!env.PORTAL_ACTIVACION_HASH||!env.PORTAL_PEPPER)fail(503,"Configuración de acceso pendiente.");
-  await run(env.DB,"INSERT INTO portal_users(id,username,email,name,level,alias,activation) VALUES ('admin','admin',?,'Administrador del Instituto',1,'admin',?) ON CONFLICT(id) DO UPDATE SET email=excluded.email, alias=COALESCE(portal_users.alias,'admin'),activation=excluded.activation,subject=NULL WHERE portal_users.credential IS NULL",env.PORTAL_OWNER_EMAIL,env.PORTAL_ACTIVACION_HASH);
+  await run(env.DB,"INSERT INTO portal_users(id,username,email,name,level,alias,activation) SELECT 'admin','admin',?,'Administrador del Instituto',1,'admin',? WHERE NOT EXISTS (SELECT 1 FROM portal_users WHERE id<>'admin' AND level=1 AND active=1 AND credential IS NOT NULL) ON CONFLICT(id) DO UPDATE SET email=excluded.email, alias=COALESCE(portal_users.alias,'admin'),activation=excluded.activation,subject=NULL WHERE portal_users.credential IS NULL",env.PORTAL_OWNER_EMAIL,env.PORTAL_ACTIVACION_HASH);
   await run(env.DB,"UPDATE portal_users SET alias=username WHERE alias IS NULL");
 }
 function publicUser(u){return {id:u.id,username:u.alias||u.username,email:u.email,name:u.name,level:u.level,active:!!u.active,owner:u.id==="admin",version:u.version,linked:!!u.credential};}
@@ -177,13 +177,13 @@ async function api(req,env,ctx){
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true,ownerDeletion:true};
   }
   if(m==="DELETE"&&path!=="/api/usuarios"){
     const id=path.split("/").pop(),d=await body(req);
-    if(id==="admin"||id===me.id)fail(403,"La cuenta principal y tu propia cuenta no se pueden eliminar.");
+    if(id===me.id)fail(403,"No puedes eliminar la cuenta con la que has iniciado sesión.");if(id==="admin"&&me.level!==1)fail(403,"Solo otro administrador de nivel 1 puede eliminar la cuenta principal.");
     if(!Number.isInteger(d.version))fail(400,"Versión no válida.");
-    const result=await run(db,"DELETE FROM portal_users WHERE id=? AND version=? AND (level>=3 OR ?=1) AND EXISTS (SELECT 1 FROM portal_users actor WHERE actor.id=? AND actor.active=1 AND actor.level=?)",id,d.version,me.level,me.id,me.level);
+    const result=await run(db,"DELETE FROM portal_users WHERE id=? AND version=? AND (level>=3 OR ?=1) AND EXISTS (SELECT 1 FROM portal_users actor WHERE actor.id=? AND actor.active=1 AND actor.credential IS NOT NULL AND actor.level=?)",id,d.version,me.level,me.id,me.level);
     if(result.meta.changes!==1)fail(409,"La cuenta cambió o no tienes permiso.");
     await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);return {ok:true};
   }
