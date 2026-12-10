@@ -127,7 +127,7 @@ function baseTable() {
     rawRows = E.auditRows(b, rawColumn, rawMode);
     const modes = [["all","Todos los registros"],["duplicate","Valores repetidos"],["missing","Valores vacíos"]];
     body = '<div class="lookup-header"><h3>' + esc(b.name) + '</h3>' +
-      '<div class="actions">' + (view()==="duplicados"?btn("dedupOpen","Quitar duplicados","filter","btn primary",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left"):""):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
+      '<div class="actions">' + (view()==="duplicados"?btn("dedupOpen","Quitar duplicados","filter","btn primary",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left")+btn("dedupRemoved","Descargar filas retiradas","download"):""):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
       '</div><div class="table-tools"><label class="field">Columna que se revisa<select id="rawColumn">' +
       cols(b, rawColumn) + '</select></label><label class="field">Mostrar<select id="rawMode">' +
       options(modes,rawMode) + '</select></label></div>' +
@@ -194,7 +194,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
  if(a.startsWith("user-delete-")){Users.remove(a.slice(12));return;}
  if(a==="user-new"||a.startsWith("user-edit-")){Users.edit(a==="user-new"?"":a.slice(10));return;}
  if(["run","config","apply"].includes(a) && !await Portal.authorize("cruce"))return;
- if(a==="export" && !await Portal.authorize("exportacion"))return;
+ if(["export","csv","xlsx","dedupRemoved"].includes(a) && !await Portal.authorize("exportacion"))return;
  if(a==="close"){$("#modal").close();return;}
  if(a==="guide" && !Portal.canCross){modal("Guía de consulta",'<p>Carga una o dos bases locales y selecciona la columna de identificación de cada una. Escribe el documento completo para ver las coincidencias en cada archivo.</p>');return;}
  if(a==="guide"){modal("Guía de uso",'<div class="guide-list"><section><h3>1. Cargar bases</h3><p>Carga la facturación de la IPS y el reporte de EPS SURA en formato XLSX, CSV, TSV o TXT. En Excel puedes elegir hoja y fila de encabezados. Se admiten hasta 30 MB, 100.000 registros, 512 columnas y cuatro millones de celdas por base.</p></section><section><h3>2. Configurar y cruzar</h3><p>Elige los campos que identifican cada registro. Las claves conservan ceros iniciales y distinguen mayúsculas. El texto flexible ignora tildes, mayúsculas y espacios repetidos. Para importes colombianos usa coma decimal. Las claves repetidas se muestran para revisión.</p></section><section><h3>3. Consultar y exportar</h3><p>Consulta un documento incluso con una sola base. En el cruce, filtra los resultados y exporta el detalle a Excel o CSV. En ambas bases incluye también las claves con diferencias.</p></section><section><h3>Archivos en tu dispositivo</h3><p>Los datos se procesan en esta pestaña. Al recargarla se limpian los archivos y vuelven los ejemplos ficticios. Usa Salir para cerrar tu sesión. La exportación y la eliminación de duplicados están disponibles en los niveles 1 a 3. En Quitar duplicados, selecciona una base y pulsa Quitar duplicados, revisa las filas y confirma. Puedes deshacer la limpieza y exportar la base resultante.</p></section></div>');return;}
@@ -231,6 +231,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    }catch(e){notify(e.message);}
    return;
  }
+ if(a==="dedupRemoved"){const current=bases[baseSide],original=dedupBackups.get(current);if(!original||!Portal.canExport)return;const kept=new Set(current.rows),removed=original.rows.filter(row=>!kept.has(row));exportOriginal(original,removed,"Duplicados_retirados");Workspace.record("Exportación",removed.length);return;}
  if(a==="dedupUndo"){
    const side=baseSide,base=bases[side],backup=dedupBackups.get(base);
    if(!backup||!await Portal.authorize("exportacion")||bases[side]!==base||view()!=="duplicados"||baseSide!==side)return;
@@ -252,7 +253,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    return;
  }
  if(a==="export"){modal("Exportar resultados",'<p>'+visible.length+' resultados según los filtros actuales. El informe incluye filas de origen y valores de cada campo en ambas bases.</p><section class="subsection"><h3>Registros originales del filtro</h3><div class="actions">'+[0,1].map(s=>downloadAction('groupExport'+s,'Filas de la base '+(s+1),'sheet','btn',!visible.some(g=>g.rows[s].length))).join('')+'</div></section>',downloadAction("csv","Descargar CSV","download")+downloadAction("xlsx","Descargar Excel","download","btn primary"));return;}
- if(a==="csv"||a==="xlsx"){try{const rows=E.reportRows(visible,bases,cfg),blob=a==="csv"?F.csvReport(rows):F.xlsxReport(rows);prepareDownload(b,blob,"Cruce_cuentas_medicas."+a);}catch(e){ev.preventDefault();notify(e.message);}return;}
+ if(a==="csv"||a==="xlsx"){try{const rows=E.reportRows(visible,bases,cfg),blob=a==="csv"?F.csvReport(rows):F.xlsxReport(rows);prepareDownload(b,blob,"Cruce_cuentas_medicas."+a);Workspace.record("Exportación",visible.length);}catch(e){ev.preventDefault();notify(e.message);}return;}
  const m=a.match(/^(res|base|look[01])(Prev|Next)$/);if(m){const d=m[2]==="Next"?1:-1;if(m[1]==="res"){page+=d;results();}else if(m[1]==="base"){basePage+=d;render();}else{lookup.pages[+m[1].slice(-1)]+=d;found();}}
 });
 document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;page=0;results();}});
