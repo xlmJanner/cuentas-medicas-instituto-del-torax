@@ -95,6 +95,52 @@ async function archiveApi(req,env,me,path,m){
  fail(405,"Método no disponible.");
 }
 
+
+const eventKinds=new Set(["sesion","carga","cruce","consulta","duplicados","excel","exportacion","auditoria","automatizacion","plantilla","pendiente","archivo_carga","archivo_eliminacion","archivo_lectura","usuario_creacion","usuario_edicion","usuario_eliminacion","perfil","salida"]);
+async function auditSetup(db){
+ await run(db,"CREATE TABLE IF NOT EXISTS portal_audit_v1 (id TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, quantity INTEGER NOT NULL, ts INTEGER NOT NULL, source TEXT NOT NULL)");
+ await run(db,"CREATE INDEX IF NOT EXISTS portal_audit_v1_ts ON portal_audit_v1(ts DESC)");
+}
+async function auditEvent(db,actor,kind,quantity=0,source="servidor"){
+ await auditSetup(db);
+ await run(db,"INSERT INTO portal_audit_v1 VALUES (?,?,?,?,?,?)",crypto.randomUUID(),actor,kind,quantity,now(),source);
+}
+async function activityApi(req,env,me,path,m){
+ const db=env.DB;
+ if(path==="/api/actividad"&&m==="POST"){
+  const d=await body(req);
+  const clientKinds=["sesion","carga","cruce","consulta","duplicados","excel","exportacion","auditoria","automatizacion","plantilla","pendiente"];
+  if(!clientKinds.includes(d.kind)||!eventKinds.has(d.kind)||!Number.isInteger(d.quantity)||d.quantity<0||d.quantity>10000000)fail(400,"Actividad no válida.");
+  if(me.level>4&&!["sesion","consulta","carga"].includes(d.kind)||me.level>3&&["exportacion","duplicados"].includes(d.kind))fail(403,"Operación no permitida.");
+  await auditEvent(db,me.id,d.kind,d.quantity,"cliente");return {ok:true};
+ }
+ if(path==="/api/actividad"&&m==="GET"){
+  if(me.level>4)fail(403,"Historial no disponible para este nivel.");
+  await auditSetup(db);
+  const {results}=await db.prepare("SELECT a.id,a.kind,a.quantity,a.ts,a.source,COALESCE(u.alias,u.username,'Cuenta eliminada') AS actor FROM portal_audit_v1 a LEFT JOIN portal_users u ON a.actor=u.id WHERE ?=1 OR a.actor=? ORDER BY a.ts DESC,a.id DESC LIMIT 500").bind(me.level,me.id).all();
+  return {events:results,scope:me.level===1?"equipo":"propio"};
+ }
+ fail(405,"Método no disponible.");
+}
+async function productivityApi(req,env,me,path,m){
+ if(me.level>4)fail(403,"Tu nivel no permite esta operación.");
+ const db=env.DB;
+ await run(db,"CREATE TABLE IF NOT EXISTS portal_tasks_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, priority TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
+ if(path==="/api/pendientes"&&m==="GET"){
+  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC LIMIT 200").bind(me.id).all();return {tasks:results};
+ }
+ if(path==="/api/pendientes"&&m==="POST"){
+  const d=await body(req),title=String(d.title||"").trim(),due=String(d.due||"");
+  if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)fail(400,"Revisa el título, fecha y prioridad.");
+  const count=await one(db,"SELECT COUNT(*) AS n FROM portal_tasks_v1 WHERE owner=?",me.id);if(count.n>=200)fail(409,"Límite de 200 pendientes.");
+  const id=crypto.randomUUID();await run(db,"INSERT INTO portal_tasks_v1 VALUES (?,?,?,?,?,0,?)",id,me.id,title,due,d.priority,now());return {id};
+ }
+ const id=path.split("/").pop();if(!/^[a-f0-9-]{36}$/.test(id))fail(404,"Pendiente no disponible.");
+ if(m==="PATCH"){const d=await body(req);if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=? WHERE id=? AND owner=?",Number(d.done),id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+ if(m==="DELETE"){const r=await run(db,"DELETE FROM portal_tasks_v1 WHERE id=? AND owner=?",id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+ fail(405,"Método no disponible.");
+}
+
 async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
   if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
@@ -150,7 +196,7 @@ async function api(req,env,ctx){
     if(!u?.active||!equal(u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
     const token=random();await run(db,"DELETE FROM portal_sessions WHERE expires<=?",now());
     await run(db,"INSERT INTO portal_sessions VALUES (?,?,?,?)",await sha(token),u.id,now()+8*3600,await sha(encoded));
-    return {token,user:{...publicUser(u),filesEnabled:filesReady(env)}};
+    await auditEvent(db,u.id,"sesion").catch(()=>{});return {token,user:{...publicUser(u),filesEnabled:filesReady(env)}};
   }
   const bearer=req.headers.get("Authorization")||"";
   if(!/^Bearer [0-9a-f]{64}$/.test(bearer))fail(401,"Inicia sesión.");
@@ -158,7 +204,14 @@ async function api(req,env,ctx){
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
-  if(/^\/api\/archivos(?:\/[a-f0-9]{64})?$/.test(path))return archiveApi(req,env,me,path,m);
+  if(path==="/api/actividad")return activityApi(req,env,me,path,m);
+  if(/^\/api\/pendientes(?:\/[a-f0-9-]{36})?$/.test(path))return productivityApi(req,env,me,path,m);
+  if(/^\/api\/archivos(?:\/[a-f0-9]{64})?$/.test(path)){
+    const result=await archiveApi(req,env,me,path,m);
+    const kind=m==="POST"?"archivo_carga":m==="DELETE"?"archivo_eliminacion":result instanceof Response?"archivo_lectura":null;
+    if(kind)await auditEvent(db,me.id,kind,1).catch(()=>{});
+    return result;
+  }
   if(path==="/api/salir"&&m==="POST"){await run(db,"DELETE FROM portal_sessions WHERE digest=?",sid);return {ok:true};}
   if(path.startsWith("/api/permiso/")&&m==="GET"){
     const permissions={consulta:5,cruce:4,exportacion:3,usuarios:2},k=path.split("/").pop();
@@ -185,7 +238,7 @@ async function api(req,env,ctx){
     if(!Number.isInteger(d.version))fail(400,"Versión no válida.");
     const result=await run(db,"DELETE FROM portal_users WHERE id=? AND version=? AND (level>=3 OR ?=1) AND EXISTS (SELECT 1 FROM portal_users actor WHERE actor.id=? AND actor.active=1 AND actor.credential IS NOT NULL AND actor.level=?)",id,d.version,me.level,me.id,me.level);
     if(result.meta.changes!==1)fail(409,"La cuenta cambió o no tienes permiso.");
-    await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);return {ok:true};
+    await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);await auditEvent(db,me.id,"usuario_eliminacion",1).catch(()=>{});return {ok:true};
   }
   const d=await body(req),level=d.level;
   if(!Number.isInteger(level)||level<1||level>5||(me.level===2&&level<3))fail(403,"Nivel no permitido.");
@@ -193,7 +246,7 @@ async function api(req,env,ctx){
   if(path==="/api/usuarios"&&m==="POST"){
     const [alias,email,name]=validProfile(d),id=crypto.randomUUID(),code=random();
     const r=await run(db,"INSERT INTO portal_users(id,username,alias,email,name,level,activation,activation_until) SELECT ?,?,?,?,?,?,?,? WHERE "+guard,id,id,alias,email,name,level,await sha(code),now()+86400,me.id,me.level);
-    if(!r.meta.changes)fail(403,"El permiso cambió.");return {code};
+    if(!r.meta.changes)fail(403,"El permiso cambió.");await auditEvent(db,me.id,"usuario_creacion",1).catch(()=>{});return {code};
   }
   if(m==="PATCH"&&path!=="/api/usuarios"){
     const id=path.split("/").pop();if(me.id===id)fail(403,"Usa Mi cuenta para editar tu propio perfil.");if(id==="admin"&&(me.level!==1||level!==1||d.active!==true||d.reset))fail(403,"Solo nivel 1 puede editar la identidad de la cuenta principal. Debe permanecer activa en nivel 1.");
@@ -207,7 +260,7 @@ async function api(req,env,ctx){
     const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,level=?,active=?,version=version+1,credential=CASE WHEN ?=1 THEN NULL ELSE credential END,activation=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation END,activation_until=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation_until END WHERE id=? AND version=? AND (level>=3 OR ?=1) AND "+guard,alias,email,name,level,Number(d.active),Number(!!code),Number(!!code),code?await sha(code):null,Number(invalidate),Number(!!code),now()+86400,Number(invalidate),id,d.version,me.level,me.id,me.level);
     if(!r.meta.changes)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
     if(invalidate)await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);
-    return code?{code}:{ok:true};
+    await auditEvent(db,me.id,"usuario_edicion",1).catch(()=>{});return code?{code}:{ok:true};
   }
   fail(405,"Método no disponible.");
 }
