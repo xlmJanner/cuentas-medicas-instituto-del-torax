@@ -50,6 +50,51 @@ async function body(req){
   try{const d=JSON.parse(text+decoder.decode());if(d&&!Array.isArray(d)&&typeof d==="object")return d;}catch{}
   fail(400,"Formulario no válido.");
 }
+
+const filesReady=env=>!!env.FILES&&/^[a-f0-9]{64}$/i.test(env.PORTAL_FILES_KEY||"");
+async function fileKey(env){return crypto.subtle.importKey("raw",Uint8Array.from(env.PORTAL_FILES_KEY.match(/../g),s=>parseInt(s,16)),"AES-GCM",false,["encrypt","decrypt"]);}
+async function readUpload(req,max){
+ if(Number(req.headers.get("Content-Length"))>max)fail(413,"Archivo mayor a 30 MB.");
+ const reader=req.body?.getReader();if(!reader)fail(400,"Archivo vacío.");
+ const parts=[];let n=0;
+ while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();fail(413,"Archivo mayor a 30 MB.");}parts.push(value);}
+ if(!n)fail(400,"Archivo vacío.");const result=new Uint8Array(n);let pos=0;for(const p of parts){result.set(p,pos);pos+=p.byteLength;}return result;
+}
+async function archiveApi(req,env,me,path,m){
+ if(me.level>4)fail(403,"Tu nivel no permite acceder a archivos compartidos.");
+ if(!filesReady(env))fail(503,"El almacenamiento privado de archivos aún no está habilitado.");
+ const bucket=env.FILES,prefix="portal/files/",id=path.split("/").pop();
+ if(path==="/api/archivos"&&m==="GET"){
+  const cursor=new URL(req.url).searchParams.get("cursor");
+  const page=await bucket.list({prefix,limit:100,include:["customMetadata"],...(cursor?{cursor}:{})});
+  return {files:page.objects.map(o=>({id:o.key.slice(prefix.length),name:o.customMetadata?.name||"Archivo",size:Number(o.customMetadata?.size)||0,created:o.uploaded.toISOString()})),cursor:page.truncated?page.cursor:null};
+ }
+ if(path==="/api/archivos"&&m==="POST"){
+  let name;try{name=decodeURIComponent(req.headers.get("X-File-Name")||"");}catch{fail(400,"Nombre no válido.");}
+  if(!name||name.length>200||/[\x00-\x1f/\\]/.test(name)||!/\.(xlsx|csv|tsv|txt)$/i.test(name))fail(400,"Selecciona un archivo XLSX, CSV, TSV o TXT.");
+  const bytes=await readUpload(req,30*1024*1024),digest=hex(await crypto.subtle.digest("SHA-256",bytes));
+  const objectId=await sha(name+"\n"+digest),key=prefix+objectId;
+  if(await bucket.head(key))return {id:objectId,existing:true};
+  const iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:encoder.encode(objectId)},await fileKey(env),bytes);
+  await bucket.put(key,encrypted,{customMetadata:{name,size:String(bytes.byteLength),iv:hex(iv)},httpMetadata:{contentType:"application/octet-stream"}});
+  return {id:objectId,existing:false};
+ }
+ if(!/^[a-f0-9]{64}$/.test(id))fail(404,"Archivo no disponible.");
+ const key=prefix+id;
+ if(m==="DELETE"){
+  if(me.level>2)fail(403,"Solo Administración y Coordinación pueden eliminar archivos guardados.");
+  if(!await bucket.head(key))fail(404,"Archivo no disponible.");
+  await bucket.delete(key);return {ok:true};
+ }
+ if(m==="GET"){
+  const obj=await bucket.get(key);if(!obj)fail(404,"Archivo no disponible.");
+  const iv=Uint8Array.from(obj.customMetadata.iv.match(/../g),s=>parseInt(s,16));
+  const data=await crypto.subtle.decrypt({name:"AES-GCM",iv,additionalData:encoder.encode(id)},await fileKey(env),await obj.arrayBuffer());
+  return new Response(data,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Cache-Control":"no-store"}});
+ }
+ fail(405,"Método no disponible.");
+}
+
 async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
   if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
@@ -105,14 +150,15 @@ async function api(req,env,ctx){
     if(!u?.active||!equal(u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
     const token=random();await run(db,"DELETE FROM portal_sessions WHERE expires<=?",now());
     await run(db,"INSERT INTO portal_sessions VALUES (?,?,?,?)",await sha(token),u.id,now()+8*3600,await sha(encoded));
-    return {token,user:publicUser(u)};
+    return {token,user:{...publicUser(u),filesEnabled:filesReady(env)}};
   }
   const bearer=req.headers.get("Authorization")||"";
   if(!/^Bearer [0-9a-f]{64}$/.test(bearer))fail(401,"Inicia sesión.");
   const sid=await sha(bearer.slice(7));
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
-  if(path==="/api/sesion"&&m==="GET")return publicUser(me);
+  if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
+  if(/^\/api\/archivos(?:\/[a-f0-9]{64})?$/.test(path))return archiveApi(req,env,me,path,m);
   if(path==="/api/salir"&&m==="POST"){await run(db,"DELETE FROM portal_sessions WHERE digest=?",sid);return {ok:true};}
   if(path.startsWith("/api/permiso/")&&m==="GET"){
     const permissions={consulta:5,cruce:4,exportacion:3,usuarios:2},k=path.split("/").pop();
@@ -131,7 +177,15 @@ async function api(req,env,ctx){
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true};
+  }
+  if(m==="DELETE"&&path!=="/api/usuarios"){
+    const id=path.split("/").pop(),d=await body(req);
+    if(id==="admin"||id===me.id)fail(403,"La cuenta principal y tu propia cuenta no se pueden eliminar.");
+    if(!Number.isInteger(d.version))fail(400,"Versión no válida.");
+    const result=await run(db,"DELETE FROM portal_users WHERE id=? AND version=? AND (level>=3 OR ?=1) AND EXISTS (SELECT 1 FROM portal_users actor WHERE actor.id=? AND actor.active=1 AND actor.level=?)",id,d.version,me.level,me.id,me.level);
+    if(result.meta.changes!==1)fail(409,"La cuenta cambió o no tienes permiso.");
+    await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);return {ok:true};
   }
   const d=await body(req),level=d.level;
   if(!Number.isInteger(level)||level<1||level>5||(me.level===2&&level<3))fail(403,"Nivel no permitido.");
@@ -142,7 +196,7 @@ async function api(req,env,ctx){
     if(!r.meta.changes)fail(403,"El permiso cambió.");return {code};
   }
   if(m==="PATCH"&&path!=="/api/usuarios"){
-    const id=path.split("/").pop();if(id==="admin"||me.id===id)fail(403,"Usa Mi cuenta para editar tu propio perfil.");
+    const id=path.split("/").pop();if(me.id===id)fail(403,"Usa Mi cuenta para editar tu propio perfil.");if(id==="admin"&&(me.level!==1||level!==1||d.active!==true||d.reset))fail(403,"Solo nivel 1 puede editar la identidad de la cuenta principal. Debe permanecer activa en nivel 1.");
     if(typeof d.active!=="boolean"||!Number.isInteger(d.version)||typeof d.name!=="string"||!d.name.trim()||d.name.length>80)fail(400,"Datos no válidos.");
     const target=await one(db,"SELECT * FROM portal_users WHERE id=? AND (level>=3 OR ?=1)",id,me.level);
     if(!target||target.version!==d.version)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
@@ -160,9 +214,9 @@ async function api(req,env,ctx){
 export default {async fetch(req,env,ctx){
   const origin=req.headers.get("Origin"),headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Type":"application/json; charset=utf-8","Vary":"Origin"};
   if(origin && origin!==originGH && origin!==new URL(req.url).origin)return new Response(null,{status:403,headers});
-  if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Headers"]="Authorization, Content-Type";headers["Access-Control-Allow-Methods"]="GET,POST,PATCH,OPTIONS";}
+  if(origin){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Headers"]="Authorization, Content-Type, X-File-Name";headers["Access-Control-Allow-Methods"]="GET,POST,PATCH,DELETE,OPTIONS";}
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
   if(!new URL(req.url).pathname.startsWith("/api/"))return Response.redirect(home,302);
-  try{return new Response(JSON.stringify(await api(req,env,ctx)),{headers});}
+  try{const data=await api(req,env,ctx);if(data instanceof Response){for(const [k,v] of Object.entries(headers))if(k.toLowerCase()!=="content-type")data.headers.set(k,v);return data;}return new Response(JSON.stringify(data),{headers});}
   catch(e){const duplicate=/unique constraint/i.test(String(e.message)+" "+String(e.cause));return new Response(JSON.stringify({error:duplicate?"Ese usuario o correo ya está registrado.":e.status?e.message:"El servicio de cuentas no está disponible."}),{status:duplicate?409:e.status||503,headers});}
 }};

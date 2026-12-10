@@ -2,10 +2,10 @@
 const Users = (() => {
   let list = [];
   let currentId = "";
-  let requestId = 0, identityEditing = false;
+  let requestId = 0, identityEditing = false, accountDeletion=false;
   const levels = () => Portal.level === 1 ? [1,2,3,4,5] : [3,4,5];
   const label = level => level + " · " + Portal.levels[level][0];
-  const canEdit = u => Portal.canManage && !u.owner && u.username !== Portal.username && levels().includes(u.level);
+  const canEdit = u => Portal.canManage && u.username !== Portal.username && levels().includes(u.level) && (!u.owner||(Portal.level===1&&identityEditing));
   const setError = (id, message) => {const el=document.getElementById(id); if(el)el.textContent=message;};
   async function render() {
     if(!Portal.canManage)return;
@@ -15,10 +15,10 @@ const Users = (() => {
     try {
       const data=await Portal.request("/api/usuarios");
       const el=$("#user-list"); if(!el || seq!==requestId)return;
-      list=data.users;identityEditing=data.identityEditing===true;
+      list=data.users;identityEditing=data.identityEditing===true;accountDeletion=data.accountDeletion===true;
       if(!list.length){el.innerHTML='<p class="empty">Aún no hay usuarios en los niveles que administras.</p>';return;}
       el.innerHTML='<div class="tbl-wrap"><table class="tbl users-table"><thead><tr><th>Usuario</th><th>Nivel</th><th>Estado</th><th>Acción</th></tr></thead><tbody>'+list.map(u=>
-        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn"):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn")+(accountDeletion&&!u.owner?btn("user-delete-"+u.id,"Eliminar","trash","btn"):""):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
       el.querySelector("[data-self-profile]")?.addEventListener("click",()=>document.getElementById("mi-cuenta").click());
     } catch(e) {const el=$("#user-list");if(el && seq===requestId){el.replaceChildren();const p=document.createElement("p");p.className="empty";p.textContent=e.message;el.append(p);const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Volver a cargar";retry.onclick=render;el.append(retry);}}
   }
@@ -31,8 +31,8 @@ const Users = (() => {
     const attrs=' class="input" required';
     const form='<form id="user-form"><div class="field"><label for="user-name">Nombre de la persona</label><input id="user-name" name="name" maxlength="80" '+attrs+' value="'+esc(u?.name || "")+'"></div>'+
       (u&&!identityEditing?'<p class="body-copy">'+esc(u.username)+' · '+esc(u.email)+'</p><p class="note">La edición de usuario y correo requiere actualizar el servicio de cuentas.</p>':'<div class="form-grid"><label class="field">Nombre de usuario<input name="username" class="input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9._\\-]{2,31}" placeholder="ej. ana.perez" value="'+esc(u?.username||"")+'" autocomplete="off" autocapitalize="none" required></label><label class="field">Correo<input name="email" class="input" type="email" maxlength="254" value="'+esc(u?.email||"")+'" autocomplete="off" autocapitalize="none" required></label></div>'+(!u?'<p class="body-copy">Al crear la cuenta recibirás un enlace para que la persona elija su contraseña.</p>':'<p class="note">Cambiar el correo revoca las sesiones y los enlaces de recuperación anteriores.</p>'))+
-      '<label class="field">Nivel de permiso<select id="user-level" name="level">'+options(levels().map(n=>[n,label(n)]),chosen)+'</select></label><p id="role-description" class="body-copy">'+esc(Portal.levels[chosen][1])+'</p>'+
-      (u?'<label class="checkrow"><input type="checkbox" name="active" '+(u.active?"checked":"")+'> Usuario activo</label><label class="checkrow"><input type="checkbox" name="reset"> Generar nuevo enlace para definir contraseña</label>':'')+
+      '<label class="field">Nivel de permiso<select id="user-level" name="level">'+options((u?.owner?[1]:levels()).map(n=>[n,label(n)]),chosen)+'</select></label><p id="role-description" class="body-copy">'+esc(Portal.levels[chosen][1])+'</p>'+
+      (u?.owner?'<p class="note">La cuenta principal conserva nivel 1 y permanece activa.</p>':u?'<label class="checkrow"><input type="checkbox" name="active" '+(u.active?"checked":"")+'> Usuario activo</label><label class="checkrow"><input type="checkbox" name="reset"> Generar nuevo enlace para definir contraseña</label>':'')+
       '<p id="user-error" class="form-error" role="alert"></p><div class="actions">'+btn("close","Cancelar","close") .replace("<button ","<button type=\"button\" ")+'<button type="submit" class="btn primary">'+(u?"Guardar cambios":"Crear usuario")+'</button></div></form>';
     modal(u?"Editar usuario":"Crear usuario",form);
     $("#user-level").onchange=e=>$("#role-description").textContent=Portal.levels[Number(e.target.value)][1];
@@ -42,7 +42,7 @@ const Users = (() => {
     event.preventDefault();if(!Portal.canManage)return;
     const form=event.currentTarget,fields=new FormData(form),id=currentId,user=list.find(u=>u.id===id);
     const data={name:String(fields.get("name")).trim(),level:Number(fields.get("level"))};
-    if(id){Object.assign(data,{version:user.version,active:fields.has("active"),reset:fields.has("reset")});if(identityEditing)Object.assign(data,{username:fields.get("username"),email:fields.get("email")});}
+    if(id){Object.assign(data,{version:user.version,active:user.owner||fields.has("active"),reset:!user.owner&&fields.has("reset")});if(identityEditing)Object.assign(data,{username:fields.get("username"),email:fields.get("email")});}
     else Object.assign(data,{username:fields.get("username"),email:fields.get("email")});
     const submit=form.querySelector('[type="submit"]');submit.disabled=true;setError("user-error","");
     try{
@@ -52,5 +52,10 @@ const Users = (() => {
       if(outcome.code)Access.showInvite(outcome.code);
     }catch(e){setError("user-error",e.message);submit.disabled=false;}
   }
-  return {render,edit};
+  async function remove(id){
+    const u=list.find(x=>x.id===id);
+    if(!accountDeletion||!u||u.owner||!canEdit(u)||!confirm("¿Eliminar definitivamente la cuenta de "+u.name+"? Se revocarán sus accesos."))return;
+    try{await Portal.request("/api/usuarios/"+encodeURIComponent(id),{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:u.version})});notify("Usuario eliminado.");if(view()==="usuarios")await render();}catch(e){notify(e.message);}
+  }
+  return {render,edit,remove};
 })();
