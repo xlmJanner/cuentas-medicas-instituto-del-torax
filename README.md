@@ -23,18 +23,6 @@ Cruce múltiple: de 2 a 8 bases, clave principal y segunda clave opcional, un ca
 
 Pruebas: `node --test tests/portal.test.mjs tests/multicruce.test.cjs` (Node compatible con SQLite de los fixtures). Probar también autenticación, expiración, recarga y permisos en producción con cuentas de prueba y datos ficticios.
 
-## Edición y recuperación de acceso
-
-Los administradores de nivel 1 editan cuentas no propietarias en niveles 1–5; nivel 2, cuentas de niveles 3–5. Solo niveles 1 y 2 modifican su perfil propio desde Mi cuenta con contraseña actual. Los niveles 3–5 pueden recuperar la contraseña por correo, pero no editar los datos de su perfil. La cuenta propietaria conserva nivel 1 y estado activo; solo su titular modifica su perfil. El servicio anuncia identityEditing en /api/usuarios para evitar que clientes nuevos muestren cambios de alias/correo como guardados en un backend antiguo.
-
-La recuperación necesita desplegar server/cuentas.mjs al Worker existente (scripts/compilar.mjs) y configurar los secretos PORTAL_MAIL_KEY (clave de envío Resend) y PORTAL_MAIL_FROM (remitente de dominio verificado). No colocar claves en GitHub ni en el navegador. Desactivar seguimiento de clics del proveedor. /api/estado indica recoveryEnabled. /api/recuperar emite un enlace al correo registrado, no devuelve el token ni informa si existe una cuenta; /api/restablecer consume el hash del token en 30 minutos, revoca sesiones y no inicia sesión automáticamente. No requiere migración de D1, reutiliza las columnas activation y activation_until con hash separado por prefijo reset:. No se ha configurado el proveedor ni desplegado el Worker mediante este cambio de repositorio. Probar entrega y caducidad con cuentas ficticias antes de activar en producción.
-
-## Archivo privado compartido (pendiente de despliegue)
-
-Configurar un bucket R2 privado sin URL pública, enlazado al Worker existente como FILES, y un secreto independiente PORTAL_FILES_KEY de 32 bytes aleatorios codificados como 64 caracteres hexadecimales. No guardar la clave en GitHub ni compartirla por chat. El archivo original se cifra AES-GCM antes de guardar. Los metadatos de nombre/tamaño se guardan en el bucket privado. Niveles 1–4 cargan y acceden a originales; solo 1–2 eliminan del archivo compartido; nivel 5 mantiene búsqueda y cargas locales sin acceso al repositorio. El listado permite reutilizar originales entre sesiones y dispositivos. No persiste resultados, selecciones de hojas, configuraciones de cruce ni modificaciones de filas; esos datos de trabajo siguen en memoria. Las cargas de hojas se archivan al abrir el formato; retirar del cruce no elimina el original. Antes de activar, autorizar el tratamiento de datos personales de salud con el responsable institucional, revisar retención, copias de seguridad, acceso al bucket, registro de auditoría, costos y probar con datos ficticios. No hay bucket ni secreto configurado por este commit. La interfaz detecta si el servicio está habilitado y no simula guardado permanente.
-
-Niveles 1–2 eliminan cuentas dentro de su jerarquía; nivel 1 modifica identidad del administrador principal manteniendo nivel 1 y activo. No se elimina la cuenta principal ni la propia cuenta. Facturación queda en pausa.
-
 ## Actualización de productividad y seguridad — 9 de diciembre de 2026
 
 La interfaz incorpora auditoría de bases, limpieza por pasos, consulta exacta por lotes en hasta ocho originales privados (hasta 100 valores, vista de 20 y máximo de 2.000 coincidencias exportables por archivo), plantillas personales, pendientes y avisos de vencimiento. Excel añade minúsculas, reemplazo literal y unión de columnas; duplicados añade conservación de la fila más completa y exportación de filas retiradas. El original no se modifica. Los módulos de facturación, radicación, autorizaciones, glosas, devoluciones, pagos e indicadores permanecen pausados.
@@ -61,3 +49,11 @@ Los archivos y las correcciones se procesan en la pestaña. No se envían al Min
 ### Cómo comprobarlo con datos ficticios
 
 Ejecuta `node --test tests/rips-local.test.cjs` con Node.js 22 o posterior. En la interfaz, carga un JSON de prueba válido, repite con códigos de un dígito, descarga la copia y vuelve a cargarla. Comprueba que un cobro positivo sin soporte y con código inválido queda pendiente, que una FEV ajena se rechaza y que restaurar recupera el original. Evita incluir datos de pacientes en informes compartidos o en el repositorio.
+
+## Control de pagos SURA y recordatorios · 14 de diciembre de 2026
+
+En Espacio de trabajo → Control de pagos SURA, registra facturas por cuenta en pesos enteros. La retención sugerida es el 2 % del total redondeado al peso y se puede editar. El neto resta anticipos/copagos, retención, energía y glosa. Una fecha de pago indica que la factura se pagó. Los niveles 1 a 3 registran, editan y exportan. El 4 solo consulta sus registros. El servidor valida versiones y evita duplicados por cuenta. Este registro es independiente de la conciliación pausada.
+
+En Productividad → Mis pendientes, los niveles 1 a 4 pueden filtrar sus tareas por fecha y estado. El aviso en el portal permanece desde el día indicado en Bogotá hasta completar la tarea. Se actualiza cada minuto mientras la pestaña está visible y al volver a ella. Los pagos y las tareas se guardan en D1. Evita datos de pacientes en estos campos. Las bases temporales y los RIPS conservan su tratamiento anterior.
+
+En la rama fuentes ejecuta `node scripts/compilar.mjs && node --test tests/*`. El inicio de sesión web/login.html se publica como index.html y el panel web/index.html como panel.html.

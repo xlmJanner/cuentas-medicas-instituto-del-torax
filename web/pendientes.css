@@ -1,0 +1,15 @@
+#task-alerts {
+ position:sticky;top:calc(var(--bar) + 8px);z-index:4;margin:10px 16px 0 auto;
+ width:min(415px,calc(100% - var(--side) - 32px));max-height:25vh;
+ overflow:auto;padding:10px 14px;background:#fff;border:1px solid #b6d7f4;
+ border-left:4px solid #0076ca;border-radius:14px;color:#063f88;
+ box-shadow:0 6px 20px #11396420;font-size:.86rem;
+}
+.task-reminder,.task-filters{display:flex;align-items:center;gap:10px}
+.task-reminder{justify-content:space-between;padding:8px 0;border-top:1px solid #deecfa}
+.task-reminder b{display:block;overflow-wrap:anywhere;color:#183757}
+.task-reminder small{color:#67511c}
+.task-reminder .btn{flex-shrink:0;font-size:.78rem;padding:7px}
+.task-filters{align-items:end;flex-wrap:wrap;margin:18px 0 10px}
+#task-rows{margin-top:12px}
+#task-rows td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:130px}

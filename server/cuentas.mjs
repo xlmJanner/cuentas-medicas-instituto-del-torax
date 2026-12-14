@@ -122,17 +122,53 @@ async function activityApi(req,env,me,path,m){
  }
  fail(405,"Método no disponible.");
 }
+function validDay(date){
+ return typeof date==="string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10)===date;
+}
+async function paymentsApi(req,env,me,path,m){
+ if(me.level>(m==="GET"?4:3))fail(403,"Tu nivel no permite esta operación.");
+ const db=env.DB,collection=path==="/api/pagos";
+ await run(db,`CREATE TABLE IF NOT EXISTS portal_payments_v1 (
+   id TEXT PRIMARY KEY, owner TEXT NOT NULL, invoice TEXT NOT NULL, date TEXT NOT NULL,
+   description TEXT NOT NULL, total INTEGER NOT NULL, advance INTEGER NOT NULL,
+   tax INTEGER NOT NULL, energy INTEGER NOT NULL, dispute INTEGER NOT NULL,
+   paid TEXT NOT NULL, version INTEGER NOT NULL, UNIQUE(owner,invoice))`);
+ if(collection&&m==="GET"){
+  const {results}=await db.prepare(`SELECT id, invoice, date, description, total, advance, tax, energy, dispute, paid, version
+    FROM portal_payments_v1 WHERE owner=? ORDER BY date DESC, invoice`).bind(me.id).all();
+  return {payments:results};
+ }
+ if(m!==(collection?"POST":"PATCH"))fail(405,"Método no disponible.");
+ const d=await body(req);
+ const invoice=typeof d.invoice==="string"?d.invoice.trim().toUpperCase():"";
+ const {date,description="",total,advance,tax,energy,dispute,paid=""}=d;
+ if(!invoice||invoice.length>50||typeof description!=="string"||description.length>300||/[\x00-\x1f]/.test(invoice)||description.includes("\0"))fail(400,"Revisa la factura y la descripción.");
+ if(!validDay(date)||(paid!==""&&(!validDay(paid)||paid<date)))fail(400,"Revisa las fechas de factura y pago.");
+ if(![total,advance,tax,energy,dispute].every(x=>Number.isSafeInteger(x)&&x>=0&&x<=999999999999)||total===0||advance+tax+energy+dispute>total)fail(400,"Revisa el total y los descuentos.");
+ if(!collection&&(!Number.isSafeInteger(d.version)||d.version<1))fail(400,"Versión inválida.");
+ const id=collection?crypto.randomUUID():path.split("/").pop();
+ const fields=[invoice,date,description,total,advance,tax,energy,dispute,paid];
+ if(collection){
+   const r=await run(db,"INSERT INTO portal_payments_v1 VALUES (?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields);
+   if(!r.meta.changes)fail(409,"Ya registraste esta factura.");
+ }else{
+   const r=await run(db,`UPDATE OR IGNORE portal_payments_v1 SET invoice=?,date=?,description=?,total=?,advance=?,tax=?,energy=?,dispute=?,paid=?,version=version+1
+     WHERE id=? AND owner=? AND version=?`,...fields,id,me.id,d.version);
+   if(!r.meta.changes)fail(409,"Factura duplicada, modificada o no disponible. Actualiza la lista.");
+ }
+ await auditEvent(db,me.id,"pago",1).catch(()=>{});
+ return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1}};
+}
 async function productivityApi(req,env,me,path,m){
  if(me.level>4)fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB;
  await run(db,"CREATE TABLE IF NOT EXISTS portal_tasks_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, priority TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
  if(path==="/api/pendientes"&&m==="GET"){
-  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC LIMIT 200").bind(me.id).all();return {tasks:results};
+  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC").bind(me.id).all();return {tasks:results};
  }
  if(path==="/api/pendientes"&&m==="POST"){
   const d=await body(req),title=String(d.title||"").trim(),due=String(d.due||"");
-  if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)fail(400,"Revisa el título, fecha y prioridad.");
-  const count=await one(db,"SELECT COUNT(*) AS n FROM portal_tasks_v1 WHERE owner=?",me.id);if(count.n>=200)fail(409,"Límite de 200 pendientes.");
+  if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!validDay(due))fail(400,"Revisa el título, fecha y prioridad.");
   const id=crypto.randomUUID();await run(db,"INSERT INTO portal_tasks_v1 VALUES (?,?,?,?,?,0,?)",id,me.id,title,due,d.priority,now());return {id};
  }
  const id=path.split("/").pop();if(!/^[a-f0-9-]{36}$/.test(id))fail(404,"Pendiente no disponible.");
@@ -238,6 +274,7 @@ async function api(req,env,ctx){
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
+  if(/^\/api\/pagos(?:\/[a-f0-9-]{36})?$/.test(path))return paymentsApi(req,env,me,path,m);
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);
   if(/^\/api\/plantillas(?:\/[a-f0-9-]{36})?$/.test(path))return templatesApi(req,env,me,path,m);
   if(/^\/api\/pendientes(?:\/[a-f0-9-]{36})?$/.test(path))return productivityApi(req,env,me,path,m);

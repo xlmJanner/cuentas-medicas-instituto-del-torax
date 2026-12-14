@@ -11,8 +11,8 @@ const Archive=(()=>{
  // Los archivos originales se archivan después de comprobar que el formato puede abrirse.
  MedFiles.openFile=async file=>{const book=await originalOpen(file);if(enabled)await save(file);return book;};
  async function list(){
-  let cursor=null,files=[];
-  do{const q=cursor?"?cursor="+encodeURIComponent(cursor):"";const d=await (await request("/api/archivos"+q)).json();files.push(...d.files);cursor=d.cursor;}while(cursor&&files.length<1000);
+  let cursor=null,files=[];const seen=new Set();
+  do{const q=cursor?"?cursor="+encodeURIComponent(cursor):"";const d=await (await request("/api/archivos"+q)).json();files.push(...d.files);cursor=d.cursor;if(cursor&&seen.has(cursor))throw Error("No se pudo completar el listado de archivos.");seen.add(cursor);}while(cursor);
   return files;
  }
  async function get(item){const r=await request("/api/archivos/"+item.id);const f=new File([await r.arrayBuffer()],item.name);restored.add(f);return f;}
@@ -26,7 +26,7 @@ const Archive=(()=>{
    try{
     const items=await list();if(!panel.isConnected)return;
     msg.textContent=items.length?"Los archivos originales se conservan aunque cierres o recargues. Selecciona uno para volver a usarlo.":"Todavía no hay archivos guardados.";
-    const select=document.createElement("select");select.className="input";select.setAttribute("aria-label","Archivo guardado");select.append(new Option("Seleccionar archivo",""),...items.map((x,i)=>new Option(x.name+" · "+Math.ceil(x.size/1024)+" KB",String(i))));out.append(select);
+    const filter=document.createElement("input");filter.className="input";filter.placeholder="Buscar archivos por nombre";filter.setAttribute("aria-label","Buscar archivo guardado");out.append(filter);const select=document.createElement("select");select.className="input";select.setAttribute("aria-label","Archivo guardado");const fill=()=>{const term=filter.value.trim().toLowerCase();select.replaceChildren(new Option("Seleccionar archivo",""),...items.map((x,i)=>({x,i})).filter(({x})=>x.name.toLowerCase().includes(term)).map(({x,i})=>new Option(x.name+" · "+Math.ceil(x.size/1024)+" KB · "+fileDate(x.created),String(i))));};filter.oninput=fill;fill();out.append(select);
     const actions=document.createElement("div");actions.className="actions";out.append(actions);
     const button=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="btn";b.textContent=label;actions.append(b);b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){msg.textContent=e.message;}finally{b.disabled=false;}};};
     const chosen=()=>{if(select.value==="")throw Error("Selecciona un archivo.");return items[Number(select.value)];};
@@ -37,5 +37,5 @@ const Archive=(()=>{
   }
   panel.addEventListener("toggle",()=>{if(panel.open)draw();});
  }
- return {enabled,mount};
+ return {enabled,mount,list,get};
 })();

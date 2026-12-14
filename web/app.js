@@ -5,6 +5,7 @@ let rawMode="all",rawColumn=0,rawRows=[];
 const dedupBackups=new WeakMap();
 let dedupPlan=null;
 function deduplicateRecords(base,columns,keepLast=false){
+  if(keepLast==="complete"){const ranked=base.rows.map((row,index)=>({row,index,filled:row.v.filter(v=>String(v??"").trim()!=="").length})).sort((a,b)=>b.filled-a.filled||a.index-b.index);const r=deduplicateRecords({...base,rows:ranked.map(x=>x.row)},columns,false),order=new Map(base.rows.map((row,index)=>[row,index]));r.kept.sort((a,b)=>order.get(a)-order.get(b));r.removed.sort((a,b)=>order.get(a)-order.get(b));return r;}
   if(!columns.length||new Set(columns).size!==columns.length||columns.some(c=>!Number.isInteger(c)||c<0||c>=base.headers.length))throw Error("Selecciona columnas distintas y válidas.");
   const seen=new Set(), kept=[], removed=[];
   let missing=0;
@@ -51,7 +52,7 @@ const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pa
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",workNav)+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos SURA","sheet"],["auditoria","Auditoría de bases","shield"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["configuracion","Plantillas","file"],["pendientes","Mis pendientes","book"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 }else{
@@ -100,7 +101,7 @@ function render(){
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
  if(v==="multicruce"){Multi.render($("#work"));return;}
- if(v==="consulta"){lookupForm();if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
+ if(v==="consulta"){lookupForm();if(Portal.canCross)Productivity.batchLookup($("#work"));if(!Portal.canCross)$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
  if(Portal.canCross)Archive.mount($("#work"),file=>pick(file,Number($("#upload-target").value)));
  if(v==="bases"||v==="duplicados"){if(v==="duplicados")$("#work").insertAdjacentHTML("beforeend",'<div class="note">'+ic("info")+'Selecciona o carga una base y pulsa Quitar duplicados. Puedes conservar el primer o último registro, deshacer la limpieza y exportar el resultado.</div>');baseTable();return;}
@@ -126,7 +127,7 @@ function baseTable() {
     rawRows = E.auditRows(b, rawColumn, rawMode);
     const modes = [["all","Todos los registros"],["duplicate","Valores repetidos"],["missing","Valores vacíos"]];
     body = '<div class="lookup-header"><h3>' + esc(b.name) + '</h3>' +
-      '<div class="actions">' + (view()==="duplicados"?btn("dedupOpen","Quitar duplicados","filter","btn primary",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left"):""):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
+      '<div class="actions">' + (view()==="duplicados"?btn("dedupOpen","Quitar duplicados","filter","btn primary",!b.rows.length) + (dedupBackups.has(b)?btn("dedupUndo","Deshacer limpieza","left")+btn("dedupRemoved","Descargar filas retiradas","download"):""):"") + downloadAction("rawExport","Exportar filas","download","btn",!rawRows.length) + '</div>' +
       '</div><div class="table-tools"><label class="field">Columna que se revisa<select id="rawColumn">' +
       cols(b, rawColumn) + '</select></label><label class="field">Mostrar<select id="rawMode">' +
       options(modes,rawMode) + '</select></label></div>' +
@@ -143,7 +144,7 @@ function dedupDialog(plan){
   try{
     if(plan.doc==="")throw Error("Selecciona la columna del documento.");
     const columns=[plan.doc,plan.type,plan.extra].filter(v=>v!=="").map(Number);
-    const r=deduplicateRecords(b,columns,plan.keep==="last");
+    const r=deduplicateRecords(b,columns,plan.keep==="complete"?"complete":plan.keep==="last");
     valid=r.removed.length>0;
     result='<div class="note">'+esc(b.rows.length.toLocaleString("es-CO"))+' registros originales · '+esc(r.kept.length.toLocaleString("es-CO"))+' se conservan · '+esc(r.removed.length.toLocaleString("es-CO"))+' se retiran.</div>'+
       (r.missing?'<p class="body-copy">'+r.missing+' filas con alguna clave vacía se conservan para revisión.</p>':'')+
@@ -154,7 +155,7 @@ function dedupDialog(plan){
     '<div class="form-grid"><label class="field">Documento del paciente<select id="dedupDoc">'+options([["","Seleccionar columna"],...b.headers.map((h,i)=>[i,h])],plan.doc)+'</select></label>'+
     '<label class="field">Tipo de documento (opcional)<select id="dedupType">'+extra(plan.type)+'</select></label>'+
     '<label class="field">Otra clave (ej. factura, opcional)<select id="dedupExtra">'+extra(plan.extra)+'</select></label>'+
-    '<label class="field">Registro que se conserva<select id="dedupKeep">'+options([["first","Primera aparición"],["last","Última aparición"]],plan.keep)+'</select></label></div>'+result,
+    '<label class="field">Registro que se conserva<select id="dedupKeep">'+options([["first","Primera aparición"],["last","Última aparición"],["complete","Registro más completo"]],plan.keep)+'</select></label></div>'+result,
     btn("close","Cancelar","close")+btn("dedupApply","Quitar duplicados de esta base","check","btn primary",!valid));
 }
 function refreshAfterDedup(){
@@ -187,13 +188,13 @@ async function pick(file,s){const seq=++importSeq;try{const book=await F.openFil
 async function importPreview(){const p=pending,rev=p.rev=(p.rev||0)+1;try{const m=await p.book.sheet(p.index,p.sep);if(p!==pending||rev!==p.rev)return;p.matrix=m;importDialog();}catch(e){if(p===pending&&rev===p.rev){p.matrix=[];importDialog(e.message);}}}
 function importDialog(error=""){const p=pending;if(!p)return;modal("Importar en base "+(p.s+1),'<p class="body-copy">'+esc(p.name)+'</p><div class="form-grid">'+(p.book.type==="xlsx"?'<label class="field">Hoja<select id="sheet">'+options(p.book.sheets.map((s,i)=>[i,s]),p.index)+'</select></label>':'<label class="field">Separador<select id="sep">'+options([["","Automático"],[";","Punto y coma"],[",","Coma"],["\t","Tabulación"],["|","Barra vertical"]],p.sep)+'</select></label>')+'<label class="field">Fila de encabezados<input type="number" id="headerrow" min="1" class="input" value="'+p.header+'"></label></div>'+(error?'<p class="note error">'+esc(error)+'</p>':'')+(Portal.canCross&&p.matrix.length?table(["Fila","Vista previa"],Array.from({length:Math.min(5,Math.max(0,p.matrix.length-p.header+1))},(_,j)=>[p.header+j,(p.matrix[p.header-1+j]||[]).slice(0,8).join("  ·  ")])):'')+(p.matrix.formulas?'<div class="note warn">Hay fórmulas sin valor guardado. Recalcula y guarda el libro en Excel para incluir sus resultados.</div>':'')+(sample()?'<div class="note">'+ic("info")+'Al importar tu primer archivo se retiran ambas bases de ejemplo.</div>':''),btn("close","Cancelar","close")+btn("import","Usar esta base","check","btn primary",!p.matrix.length));}
 function reset(){if(view()==="duplicados"&&!bases[baseSide]&&bases[1-baseSide])baseSide=1-baseSide;groups=null;query="";filter="all";page=0;resetRaw(baseSide);lookup=null;cfg=Portal.canCross?E.suggest(bases):{keys:[],fields:[]};}
-function run(){try{groups=E.reconcile(bases,cfg);query="";filter="all";page=0;render();notify("Cruce completado · "+groups.length+" resultados.");}catch(e){notify(e.message);}}
+function run(){try{groups=E.reconcile(bases,cfg);query="";filter="all";page=0;render();Workspace.record("Cruce",groups.length);notify("Cruce completado · "+groups.length+" resultados.");}catch(e){notify(e.message);}}
 document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do]");if(!b)return;const a=b.dataset.do;
  if(!actionAllowed(a)){ev.preventDefault();return;}
  if(a.startsWith("user-delete-")){Users.remove(a.slice(12));return;}
  if(a==="user-new"||a.startsWith("user-edit-")){Users.edit(a==="user-new"?"":a.slice(10));return;}
  if(["run","config","apply"].includes(a) && !await Portal.authorize("cruce"))return;
- if(a==="export" && !await Portal.authorize("exportacion"))return;
+ if(["export","csv","xlsx","dedupRemoved"].includes(a) && !await Portal.authorize("exportacion"))return;
  if(a==="close"){$("#modal").close();return;}
  if(a==="guide" && !Portal.canCross){modal("Guía de consulta",'<p>Carga una o dos bases locales y selecciona la columna de identificación de cada una. Escribe el documento completo para ver las coincidencias en cada archivo.</p>');return;}
  if(a==="guide"){modal("Guía de uso",'<div class="guide-list"><section><h3>1. Cargar bases</h3><p>Carga la facturación de la IPS y el reporte de EPS SURA en formato XLSX, CSV, TSV o TXT. En Excel puedes elegir hoja y fila de encabezados. Se admiten hasta 30 MB, 100.000 registros, 512 columnas y cuatro millones de celdas por base.</p></section><section><h3>2. Configurar y cruzar</h3><p>Elige los campos que identifican cada registro. Las claves conservan ceros iniciales y distinguen mayúsculas. El texto flexible ignora tildes, mayúsculas y espacios repetidos. Para importes colombianos usa coma decimal. Las claves repetidas se muestran para revisión.</p></section><section><h3>3. Consultar y exportar</h3><p>Consulta un documento incluso con una sola base. En el cruce, filtra los resultados y exporta el detalle a Excel o CSV. En ambas bases incluye también las claves con diferencias.</p></section><section><h3>Archivos en tu dispositivo</h3><p>Los datos se procesan en esta pestaña. Al recargarla se limpian los archivos y vuelven los ejemplos ficticios. Usa Salir para cerrar tu sesión. La exportación y la eliminación de duplicados están disponibles en los niveles 1 a 3. En Quitar duplicados, selecciona una base y pulsa Quitar duplicados, revisa las filas y confirma. Puedes deshacer la limpieza y exportar la base resultante.</p></section></div>');return;}
@@ -222,7 +223,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    if(!p||!await Portal.authorize("exportacion")||dedupPlan!==p||!$("#modal").open||bases[p.side]!==p.base||view()!=="duplicados"||baseSide!==p.side)return;
    try{
      if(p.doc==="")throw Error("Selecciona la columna del documento.");
-     const r=deduplicateRecords(p.base,[p.doc,p.type,p.extra].filter(v=>v!=="").map(Number),p.keep==="last");
+     const r=deduplicateRecords(p.base,[p.doc,p.type,p.extra].filter(v=>v!=="").map(Number),p.keep==="complete"?"complete":p.keep==="last");
      if(!r.removed.length)return;
      const clean={...p.base,rows:r.kept};
      dedupBackups.set(clean,p.base);bases[p.side]=clean;dedupPlan=null;$("#modal").close();refreshAfterDedup();
@@ -230,6 +231,7 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    }catch(e){notify(e.message);}
    return;
  }
+ if(a==="dedupRemoved"){const current=bases[baseSide],original=dedupBackups.get(current);if(!original||!Portal.canExport)return;const kept=new Set(current.rows),removed=original.rows.filter(row=>!kept.has(row));exportOriginal(original,removed,"Duplicados_retirados");Workspace.record("Exportación",removed.length);return;}
  if(a==="dedupUndo"){
    const side=baseSide,base=bases[side],backup=dedupBackups.get(base);
    if(!backup||!await Portal.authorize("exportacion")||bases[side]!==base||view()!=="duplicados"||baseSide!==side)return;
@@ -251,12 +253,12 @@ document.addEventListener("click",async ev=>{const b=ev.target.closest("[data-do
    return;
  }
  if(a==="export"){modal("Exportar resultados",'<p>'+visible.length+' resultados según los filtros actuales. El informe incluye filas de origen y valores de cada campo en ambas bases.</p><section class="subsection"><h3>Registros originales del filtro</h3><div class="actions">'+[0,1].map(s=>downloadAction('groupExport'+s,'Filas de la base '+(s+1),'sheet','btn',!visible.some(g=>g.rows[s].length))).join('')+'</div></section>',downloadAction("csv","Descargar CSV","download")+downloadAction("xlsx","Descargar Excel","download","btn primary"));return;}
- if(a==="csv"||a==="xlsx"){try{const rows=E.reportRows(visible,bases,cfg),blob=a==="csv"?F.csvReport(rows):F.xlsxReport(rows);prepareDownload(b,blob,"Cruce_cuentas_medicas."+a);}catch(e){ev.preventDefault();notify(e.message);}return;}
+ if(a==="csv"||a==="xlsx"){try{const rows=E.reportRows(visible,bases,cfg),blob=a==="csv"?F.csvReport(rows):F.xlsxReport(rows);prepareDownload(b,blob,"Cruce_cuentas_medicas."+a);Workspace.record("Exportación",visible.length);}catch(e){ev.preventDefault();notify(e.message);}return;}
  const m=a.match(/^(res|base|look[01])(Prev|Next)$/);if(m){const d=m[2]==="Next"?1:-1;if(m[1]==="res"){page+=d;results();}else if(m[1]==="base"){basePage+=d;render();}else{lookup.pages[+m[1].slice(-1)]+=d;found();}}
 });
 document.addEventListener("input",e=>{if(e.target.id==="q"){query=e.target.value;page=0;results();}});
 document.addEventListener("change",e=>{const t=e.target;if(dedupPlan&&["dedupDoc","dedupType","dedupExtra","dedupKeep"].includes(t.id)){const k={dedupDoc:"doc",dedupType:"type",dedupExtra:"extra",dedupKeep:"keep"}[t.id];dedupPlan[k]=t.value;dedupDialog(dedupPlan);return;}if(t.id==="rawColumn"||t.id==="rawMode"){if(t.id==="rawColumn")rawColumn=+t.value;else rawMode=t.value;basePage=0;render();return;}if(t.id==="upload-file"&&t.files[0])pick(t.files[0],target);if(t.id==="filter"){filter=t.value;page=0;render();}if(t.dataset.p){const [k,i,s]=t.dataset.p.split(" ");draft[k][i][s]=s==="mode"?t.value:+t.value;}if(t.id==="sheet"||t.id==="sep"){if(t.id==="sheet")pending.index=+t.value;else pending.sep=t.value;pending.header=1;importPreview();}if(t.id==="headerrow"){pending.header=Math.max(1,Math.floor(+t.value)||1);importDialog();}});
-document.addEventListener("submit",async e=>{if(e.target.id!=="lookform")return;e.preventDefault();if(!await Portal.authorize("consulta")||view()!=="consulta")return;const q=$("#lookq").value.trim(),partial=Portal.canCross&&$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();});
+document.addEventListener("submit",async e=>{if(e.target.id!=="lookform")return;e.preventDefault();if(!await Portal.authorize("consulta")||view()!=="consulta")return;const q=$("#lookq").value.trim(),partial=Portal.canCross&&$("#partial").checked,cols=[+$("#col0").value,+$("#col1").value];if(!q)return;lookup={q,partial,cols,pages:[0,0],rows:bases.map((b,i)=>E.matchesRows(b,cols[i],q,partial))};found();Workspace.record("Consulta",lookup.rows.reduce((n,rows)=>n+rows.length,0));});
 document.addEventListener("dragover",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(zone){e.preventDefault();zone.classList.add("drag");}});
 document.addEventListener("dragleave",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(zone&&!zone.contains(e.relatedTarget))zone.classList.remove("drag");});
 document.addEventListener("drop",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(!zone)return;e.preventDefault();zone.classList.remove("drag");const files=e.dataTransfer.files;if(!files.length)return;if(zone.hasAttribute("data-file-zone")){const input=zone.querySelector('input[type="file"]');if(!input||input.disabled)return;try{const transfer=new DataTransfer();for(const file of Array.from(files).slice(0,input.multiple?files.length:1))transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));}catch{notify("Selecciona el archivo mediante el botón de carga.");}return;}if(files.length>1)notify("Se cargará el primer archivo en la base seleccionada.");pick(files[0],zone.hasAttribute("data-drop-selected")?Number($("#upload-target").value):Number(zone.dataset.drop));});
