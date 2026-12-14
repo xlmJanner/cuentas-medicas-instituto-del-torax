@@ -35,7 +35,7 @@ function view() {
 
 // Las rutas anteriores siguen funcionando; cada familia tiene un único acceso lateral.
 const moduleGroups=[
- {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"],["configuracion","Plantillas"]]},
+ {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"]]},
  {id:"excel",title:"Herramientas de Excel",tabs:[["excel","Herramientas"],["validacion","Validación de bases"]]},
  {id:"glosas",title:"Glosas y devoluciones",tabs:[["glosas","Glosas"],["devoluciones","Devoluciones"]]}
 ];
@@ -47,15 +47,26 @@ function moduleTabs(v){
 
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
-const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"],["fevrips","RIPS y SISPRO","file"]]:[])];
+const workNav=[...(Portal.canCross?[["cruce","Cruce de bases","merge"]]:[]),["consulta","Consulta de pacientes","person"],...(Portal.canCross?[["bases","Bases cargadas","db"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"]]:[])];
 
 const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"],["auditoria","Auditoría de bases","shield"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["configuracion","Plantillas","file"],["pendientes","Pendientes","book"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+(Portal.canCross?navItem("pendientes","Pendientes","book"):"")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
+const glass=document.createElement("button");
+glass.type="button";glass.className="btn glass-switch";sc.append(glass);
+function setGlass(on){
+ document.body.classList.toggle("liquid",on);
+ glass.setAttribute("aria-pressed",String(on));glass.textContent="Liquid Glass";
+}
+let enabled=true;
+try{enabled=localStorage.getItem("torax.apariencia")!=="clasica";}catch{}
+setGlass(enabled);
+glass.onclick=()=>{const on=!document.body.classList.contains("liquid");setGlass(on);try{localStorage.setItem("torax.apariencia",on?"glass":"clasica");}catch{}};
+
 }else{
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
 document.querySelector('[data-nav="cruce"]').hidden=!Portal.canCross;
@@ -96,10 +107,10 @@ function cards(){
 }
 function renderHelp(){
  const sections=[["Cargar archivos","Selecciona una base vacía, arrastra o elige un archivo XLSX, CSV, TSV o TXT. Revisa hoja y encabezados antes de importar. No se cargan ejemplos. Los originales guardados están en el archivo compartido, si el servidor lo tiene habilitado."],["Consulta de pacientes","Carga una base, elige la columna de identificación y busca el documento completo. La búsqueda parcial requiere permiso de cruce."]];
- if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Bases cargadas","Consulta los archivos de tu sesión y selecciona originales previamente guardados. Retirar una base de trabajo no borra el archivo compartido."],["Herramientas de Excel y auditoría","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["RIPS y SISPRO","Carga tus JSON, revisa los hallazgos y, si tienes permiso, corrige y descarga una copia. Los cambios ambiguos necesitan soporte. No se envía al Ministerio ni se genera CUV."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Pendientes y notificaciones","Crea tareas con fecha y prioridad. El recordatorio personal permanece hasta completar la tarea. Consulta los registros disponibles en el módulo."],["Plantillas, automatizaciones e historial","Guarda configuraciones de columnas sin datos de pacientes, reutiliza las plantillas, ejecuta limpiezas sobre copias y revisa las actividades según tu permiso."]);
+ if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Bases cargadas","Consulta los archivos de tu sesión y selecciona originales previamente guardados. Retirar una base de trabajo no borra el archivo compartido."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Pendientes y notificaciones","Para repetir una tarea elige Semanal y el día. Al completarla se programa la siguiente semana. El recordatorio personal permanece hasta completar la tarea. Consulta los registros disponibles en el módulo."],["Automatizaciones e historial","Ejecuta limpiezas sobre copias y revisa las actividades según tu permiso."]);
  if(Portal.canExport)sections.push(["Quitar duplicados y exportar","Elige la clave y qué registro conservar. Revisa las filas retiradas, confirma y descarga una copia. Puedes deshacer la limpieza en la sesión."]);
  if(Portal.canManage)sections.push(["Usuarios y permisos","Administra las cuentas de acuerdo con tu nivel. No compartas credenciales. Los usuarios solo acceden a las funciones autorizadas."]);
- sections.push(["Privacidad y archivos","Los archivos de trabajo y resultados temporales empiezan vacíos en cada sesión. El archivo privado del servidor conserva originales reales si está habilitado. Nunca publiques información de pacientes ni credenciales en GitHub."]);
+
  $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>Centro de ayuda</h1><p>Aprende a utilizar las funciones disponibles para tu nivel, sin cargar datos de ejemplo.</p></div></section><section class="section panel form-card"><div class="guide-list">'+sections.map(([title,body])=>'<details class="work-fold"><summary>'+esc(title)+'</summary><p class="body-copy">'+esc(body)+'</p></details>').join("")+'</div></section>';
 }
 function render(){

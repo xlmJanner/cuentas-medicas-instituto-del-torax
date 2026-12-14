@@ -99,8 +99,8 @@ test("lectura múltiple sin cruzar datos entre usuarios",()=>{
 });
 test("el corrector carece de operaciones de envío o almacenamiento y el menú conserva las pausas",()=>{
   const files=["rips-local.js","rips-panel.js"].map(source).join("\n");assert.doesNotMatch(files,/fetch\s*\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|indexedDB|Archive\.|MedFiles\.|postMessage/);
-  const ws=source("workspace.js");assert.ok(source("app.js").includes('["fevrips","RIPS y SISPRO"'));
-  assert.match(ws,/!paused\.has\(k\).*?"fevrips"/);assert.match(ws,/const paused=.*?"radicacion","autorizaciones"/);
+  const ws=source("workspace.js");assert.doesNotMatch(source("app.js"),/fevrips|RIPS y SISPRO/);
+  assert.doesNotMatch(ws,/fevrips/);assert.match(ws,/const paused=.*?"radicacion","autorizaciones"/);
   assert.doesNotMatch(ws,/Aplicar y (re-)?enviar|href="#radicacion"/i);
 });
 

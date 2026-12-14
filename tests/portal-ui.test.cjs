@@ -1,0 +1,38 @@
+const fs=require("node:fs"),assert=require("node:assert/strict"),test=require("node:test");
+const read=n=>fs.readFileSync(__dirname+"/../web/"+n+".js","utf8");
+const Portal={canExport:true,request:async()=>({})};
+const task=(done=false)=>({title:"↻ Semanal · RIPS Medicina",due:"2026-12-31",id:"abc",priority:"Alta",done});
+function fixture(list){
+ const Registro={request:async(path,m,data)=>{
+ if(!m)return {tasks:structuredClone(list)};
+ if(m==="POST"){list.push({...data,id:"new",done:false});return {id:"new"}}
+ if(m==="PATCH")list[0].done=data.done;
+ }};
+ return Function("Portal","Registro","notify","confirm","navigator",read("productividad").replace("return {mountTasks,","return {refreshTasks,mutateTask,plus,presets,weekday,addTask,mountTasks,")+";return Productivity")(Portal,Registro,()=>{},()=>true,{});
+}
+const event=done=>({target:{closest:()=>({dataset:{task:"abc",done}})}});
+test("fechas, año y rutinas",()=>{
+ const f=fixture([]);assert.equal(f.plus("2024-02-23",7),"2024-03-01");assert.equal(f.plus("2026-12-31",7),"2027-01-07");assert.deepEqual(f.presets.map(p=>p[1]),[4,4,5]);
+});
+test("repetir, reabrir y volver a completar no duplica",async()=>{
+ const list=[task()],f=fixture(list);await f.refreshTasks();
+ for(const op of ["1","0","1"])await f.mutateTask(event(op));
+ assert.equal(list.length,2);assert.ok(list[0].done);assert.equal(list[1].due,"2027-01-07");
+});
+test("finalizar, tarea única y solo lectura",async()=>{
+ for(const item of [task(),{...task(),title:"Única"},{...task(),canEdit:false}]){
+ const list=[item],f=fixture(list);await f.refreshTasks();await f.mutateTask(event(item.title==="Única"||item.canEdit===false?"1":"stop"));assert.equal(list.length,1);assert.equal(item.done,item.canEdit!==false);
+ }
+});
+test("papelera reversible y totales",async()=>{
+ const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
+ let row={...payment},approved=false;
+ const nodes={},q=s=>nodes[s]??={value:"",selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:[row]}};
+ const pay=Function("Portal","Registro","document","esc","notify","confirm",read("pagos")+";return ControlPagos")(Portal,reg,doc,String,()=>{},()=>approved);
+ await pay.render({replaceChildren(){}});
+ const click=()=>q("#pay-list").onclick({target:{closest:()=>({dataset:{trash:"0"}})}});
+ await click();assert.equal(row.version,1);approved=true;await click();assert.match(row.description,/Papelera/);assert.doesNotMatch(q("#pay-list").innerHTML,/F-01/);assert.doesNotMatch(q("#pay-summary").innerHTML,/980/);
+ const filter=q("#pay-filter");filter.selectedIndex=3;filter.onchange();assert.ok(q("#pay-export").disabled);assert.match(q("#pay-list").innerHTML,/Restaurar/);await click();assert.deepEqual(row,{...payment,version:3});
+});
+test("menú y rutas",()=>{assert.doesNotMatch(read("app")+read("workspace"),/fevrips|Privacidad y archivos|Plantillas|Auditoría de bases/);assert.match(read("app"),/navItem\("pendientes"/);});
