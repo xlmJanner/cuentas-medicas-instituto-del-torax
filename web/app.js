@@ -53,7 +53,7 @@ const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pa
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos SURA","sheet"],["auditoria","Auditoría de bases","shield"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["configuracion","Plantillas","file"],["pendientes","Mis pendientes","book"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos SURA","sheet"],["auditoria","Auditoría de bases","shield"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["configuracion","Plantillas","file"],["pendientes","Pendientes","book"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 }else{
@@ -111,7 +111,7 @@ function render(){
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
  if(v==="multicruce"){Multi.render($("#work"));return;}
- if(v==="consulta"){lookupForm();if(Portal.canCross)Productivity.batchLookup($("#work"));if(!Portal.canCross||!bases.some(Boolean))$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
+ if(v==="consulta"){lookupForm();if(Portal.canCross)Productivity.batchLookup($("#work"));$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
  if(Portal.canCross)Archive.mount($("#work"),file=>pick(file,Number($("#upload-target").value)));
  if(v==="bases"||v==="duplicados"){if(v==="duplicados")$("#work").insertAdjacentHTML("beforeend",'<div class="note">'+ic("info")+'Selecciona o carga una base y pulsa Quitar duplicados. Puedes conservar el primer o último registro, deshacer la limpieza y exportar el resultado.</div>');baseTable();return;}
