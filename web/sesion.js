@@ -47,8 +47,9 @@ const Portal = (() => {
   return Object.freeze({level,username,levels,canCross,canExport,canManage,start,authorize,request});
 })();
 
+const registroScopes = Object.create(null);
 const Registro = {
-  status: () => "Guardado en tu cuenta · Solo tú puedes ver estos registros.",
+  status: tipo => registroScopes[tipo]==="equipo" ? "Registros compartidos del equipo · Edición según permisos." : "Registros de tu cuenta · El acceso compartido aún no está habilitado en el servidor.",
   async request(path, method = "GET", body) {
     const result = await Portal.request(path, {
       method, ...(body === undefined ? {} : {
@@ -61,6 +62,7 @@ const Registro = {
       : payments ? result?.payment?.id && result.payment.version
       : method === "POST" ? result?.id : result?.ok === true;
     if (!valid) throw Error("El servidor no confirmó la operación. Actualiza la lista antes de repetirla.");
+    if(method==="GET")registroScopes[payments?"pagos":"pendientes"]=result.scope;
     return result;
   }
 };
