@@ -96,7 +96,7 @@ async function archiveApi(req,env,me,path,m){
 }
 
 
-const eventKinds=new Set(["sesion","carga","cruce","consulta","duplicados","excel","exportacion","auditoria","automatizacion","plantilla","pendiente","archivo_carga","archivo_eliminacion","archivo_lectura","usuario_creacion","usuario_edicion","usuario_eliminacion","perfil","salida"]);
+const eventKinds=new Set(["pago","sesion","carga","cruce","consulta","duplicados","excel","exportacion","auditoria","automatizacion","plantilla","pendiente","archivo_carga","archivo_eliminacion","archivo_lectura","usuario_creacion","usuario_edicion","usuario_eliminacion","perfil","salida"]);
 async function auditSetup(db){
  await run(db,"CREATE TABLE IF NOT EXISTS portal_audit_v1 (id TEXT PRIMARY KEY, actor TEXT NOT NULL, kind TEXT NOT NULL, quantity INTEGER NOT NULL, ts INTEGER NOT NULL, source TEXT NOT NULL)");
  await run(db,"CREATE INDEX IF NOT EXISTS portal_audit_v1_ts ON portal_audit_v1(ts DESC)");
