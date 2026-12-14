@@ -33,12 +33,12 @@
     return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   }
   function colName(index){let name="";for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+((n-1)%26))+name;return name;}
-  function xlsxReport(rows) {
+  function xlsxReport(rows, numeric=false) {
     const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rels="http://schemas.openxmlformats.org/package/2006/relationships",docRels="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const sheet=['<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="16384" width="23" customWidth="1"/></cols><sheetData>'];
     let n=0,last="A";const names=[];
     for(const row of rows){n++;if(n===1){last=colName(row.length-1);for(let i=0;i<row.length;i++)names.push(colName(i));}
-      const cells=row.map((v,i)=>'<c r="'+names[i]+n+'" t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
+      const cells=row.map((v,i)=>numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'" t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
       sheet.push('<row r="'+n+'">'+cells.join("")+'</row>');
     }
     sheet.push('</sheetData><autoFilter ref="A1:'+last+n+'"/></worksheet>');

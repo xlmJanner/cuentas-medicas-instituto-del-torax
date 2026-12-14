@@ -46,3 +46,21 @@ const Portal = (() => {
   setInterval(() => { if (!document.hidden) verify(); }, 60000);
   return Object.freeze({level,username,levels,canCross,canExport,canManage,start,authorize,request});
 })();
+
+const Registro = {
+  status: () => "Guardado en tu cuenta · Solo tú puedes ver estos registros.",
+  async request(path, method = "GET", body) {
+    const result = await Portal.request(path, {
+      method, ...(body === undefined ? {} : {
+        headers: {"Content-Type":"application/json"}, body: JSON.stringify(body)
+      })
+    });
+    const payments = path.startsWith("/api/pagos");
+    const valid = method === "GET"
+      ? Array.isArray(result?.[payments ? "payments" : "tasks"])
+      : payments ? result?.payment?.id && result.payment.version
+      : method === "POST" ? result?.id : result?.ok === true;
+    if (!valid) throw Error("El servidor no confirmó la operación. Actualiza la lista antes de repetirla.");
+    return result;
+  }
+};

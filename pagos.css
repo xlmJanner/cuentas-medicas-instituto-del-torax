@@ -1,0 +1,13 @@
+.payments .pay-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:14px;margin:16px 0}
+.payments .pay-stat{padding:14px;background:#eef6ff;color:#125398;border-radius:12px;font-size:.85rem}
+.payments .pay-stat strong{display:block;font-size:1.18rem;margin-top:6px;overflow-wrap:anywhere}
+.payments .pay-stat:first-child{background:#e3f7f0;color:#10634b}
+.payments .pay-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-block:14px}
+.payments .tbl td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.payments .tbl td:nth-child(3){min-width:180px;max-width:280px;overflow-wrap:anywhere;white-space:normal}
+.payments .tbl td:nth-child(n+4):nth-child(-n+9){text-align:right}
+.payments .tbl td:nth-child(9){color:#005aaa;font-weight:bold}
+.payments output{margin-right:auto;font-weight:700}
+.payments fieldset{padding:0;margin:0;border:0;min-width:0}
+.payments [role=status]{font-weight:600;color:#075e49}
+.payments [role=status].warning{color:#a12624}

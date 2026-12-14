@@ -49,3 +49,11 @@ Los archivos y las correcciones se procesan en la pestaña. No se envían al Min
 ### Cómo comprobarlo con datos ficticios
 
 Ejecuta `node --test tests/rips-local.test.cjs` con Node.js 22 o posterior. En la interfaz, carga un JSON de prueba válido, repite con códigos de un dígito, descarga la copia y vuelve a cargarla. Comprueba que un cobro positivo sin soporte y con código inválido queda pendiente, que una FEV ajena se rechaza y que restaurar recupera el original. Evita incluir datos de pacientes en informes compartidos o en el repositorio.
+
+## Control de pagos SURA y recordatorios · 14 de diciembre de 2026
+
+En Espacio de trabajo → Control de pagos SURA, registra facturas por cuenta en pesos enteros. La retención sugerida es el 2 % del total redondeado al peso y se puede editar. El neto resta anticipos/copagos, retención, energía y glosa. Una fecha de pago indica que la factura se pagó. Los niveles 1 a 3 registran, editan y exportan. El 4 solo consulta sus registros. El servidor valida versiones y evita duplicados por cuenta. Este registro es independiente de la conciliación pausada.
+
+En Productividad → Mis pendientes, los niveles 1 a 4 pueden filtrar sus tareas por fecha y estado. El aviso en el portal permanece desde el día indicado en Bogotá hasta completar la tarea. Se actualiza cada minuto mientras la pestaña está visible y al volver a ella. Los pagos y las tareas se guardan en D1. Evita datos de pacientes en estos campos. Las bases temporales y los RIPS conservan su tratamiento anterior.
+
+En la rama fuentes ejecuta `node scripts/compilar.mjs && node --test tests/*`. El inicio de sesión web/login.html se publica como index.html y el panel web/index.html como panel.html.

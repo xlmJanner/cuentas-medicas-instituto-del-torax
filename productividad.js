@@ -6,7 +6,7 @@ const Productivity=(()=>{
  const note=s=>'<p class="note">'+esc(s)+'</p>';
  const btn=(id,label)=>'<button type="button" class="btn" id="'+id+'">'+esc(label)+'</button>';
  const q=(root,id)=>root.querySelector("#"+id);
- const kinds={sesion:"Sesión",carga:"Carga de base",cruce:"Cruce",consulta:"Consulta",duplicados:"Duplicados",excel:"Excel",exportacion:"Exportación",auditoria:"Auditoría",automatizacion:"Automatización",plantilla:"Plantilla",pendiente:"Pendiente",archivo_carga:"Archivo guardado",archivo_eliminacion:"Archivo eliminado",archivo_lectura:"Archivo abierto",usuario_creacion:"Usuario creado",usuario_edicion:"Usuario editado",usuario_eliminacion:"Usuario eliminado",perfil:"Perfil",salida:"Salida"};
+ const kinds={pago:"Control de pagos",sesion:"Sesión",carga:"Carga de base",cruce:"Cruce",consulta:"Consulta",duplicados:"Duplicados",excel:"Excel",exportacion:"Exportación",auditoria:"Auditoría",automatizacion:"Automatización",plantilla:"Plantilla",pendiente:"Pendiente",archivo_carga:"Archivo guardado",archivo_eliminacion:"Archivo eliminado",archivo_lectura:"Archivo abierto",usuario_creacion:"Usuario creado",usuario_edicion:"Usuario editado",usuario_eliminacion:"Usuario eliminado",perfil:"Perfil",salida:"Salida"};
  function record(action,count=0){
   const a=String(action).toLowerCase();
   const kind=a.includes("export")?"exportacion":a.includes("duplic")?"duplicados":a.includes("cruce")?"cruce":a.includes("consulta")?"consulta":a.includes("plantilla")?"plantilla":a.includes("auditor")?"auditoria":a.includes("automat")?"automatizacion":a.includes("pendiente")?"pendiente":a.includes("carga")?"carga":a.includes("herramienta")?"excel":null;
@@ -22,14 +22,108 @@ const Productivity=(()=>{
    q(out,"audit-filter").oninput=draw;draw();
   }catch(e){out.textContent="Historial central no disponible: "+e.message+" El registro de sesión continúa disponible debajo.";}};q(root,"audit-refresh").onclick=load;await load();
  }
+ const clock=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"});
+ const today=()=>clock.format(new Date());
+ const due=t=>!t.done&&t.due<=today();
+ const state=t=>t.done?"Completada":t.due<today()?"Vencida":t.due===today()?"Para hoy":"Pendiente";
+ const priority={Alta:0,Media:1,Baja:2};
+ let cache=[],version=0,alerts,view,offline=false;
+ function paintTasks(){
+  const active=cache.filter(due);
+  if(alerts){
+   const html=active.length?'<strong>Recordatorios · '+active.length+'</strong>'+active.map(t=>
+    '<div class="task-reminder"><div><small>'+state(t)+' · '+esc(t.due)+' · '+esc(t.priority)+'</small><b>'+esc(t.title)+'</b></div><button class="btn primary" data-task="'+esc(t.id)+'" data-done="1">Completada</button></div>').join(""):"";
+   const content=html+(offline?note("No pudimos actualizar tus recordatorios. Reintentaremos en un minuto."):"");
+   if(alerts.lastContent!==content){
+    alerts.innerHTML=content;
+    alerts.hidden=!content;
+    alerts.lastContent=content;
+   }
+  }
+  if(view?.out.isConnected)view.draw();
+  else view=null;
+ }
+ async function refreshTasks(){
+  const request=++version;
+  try{
+   const result=await Registro.request("/api/pendientes");
+   if(request!==version)return;
+   cache=result.tasks.sort((a,b)=>Number(a.done)-Number(b.done)||a.due.localeCompare(b.due)||priority[a.priority]-priority[b.priority]);
+   offline=false;
+  }catch{
+   if(request!==version)return;
+   offline=true;
+  }
+  paintTasks();
+ }
+ async function mutateTask(e){
+  const button=e.target.closest("button[data-task]");
+  if(!button||button.disabled)return;
+  const id=button.dataset.task,remove=button.dataset.done==="delete";
+  if(remove&&(cache.some(t=>String(t.id)===id&&due(t))||!confirm("¿Eliminar este pendiente?")))return;
+  button.disabled=true;
+  try{
+   const done=button.dataset.done==="1";
+   await Registro.request("/api/pendientes/"+encodeURIComponent(id),remove?"DELETE":"PATCH",remove?undefined:{done});
+   if(remove)cache=cache.filter(t=>String(t.id)!==id);
+   else cache=cache.map(t=>String(t.id)===id?{...t,done}:t);
+   record("Pendiente",1);
+   paintTasks();
+   await refreshTasks();
+  }catch(err){notify(err.message);}
+  finally{button.disabled=false;}
+ }
+ function mountTasks(){
+  if(!Portal.canCross||!document.querySelector("#main")||alerts)return;
+  alerts=document.createElement("aside");
+  alerts.id="task-alerts";
+  alerts.hidden=true;
+  alerts.setAttribute("aria-label","Recordatorios pendientes");
+  alerts.setAttribute("aria-live","polite");
+  alerts.onclick=mutateTask;
+  document.querySelector("#main").before(alerts);
+  const tick=()=>{if(!document.hidden){paintTasks();refreshTasks();}};
+  document.addEventListener("visibilitychange",tick);
+  window.addEventListener("online",tick);
+  setInterval(tick,60000);
+  tick();
+ }
  async function tasks(root,notifications=false){
-  root.innerHTML=panel(notifications?"Notificaciones de pendientes":"Mis pendientes",note("Usa títulos administrativos; no incluyas datos de pacientes. Los pendientes son privados de tu cuenta.")+(notifications?"":'<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha límite<input class="input" name="due" type="date" required></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label></div><button class="btn primary">Crear pendiente</button></form>')+btn("task-refresh","Actualizar")+'<div id="task-rows" role="status"></div>');
-  const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const draw=async()=>{const out=q(root,"task-rows");try{const {tasks}=await api("/api/pendientes");if(!root.isConnected)return;const items=notifications?tasks.filter(t=>!t.done&&t.due<=today()):tasks;out.innerHTML=items.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarea</th><th>Fecha</th><th>Prioridad</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+items.map(t=>'<tr><td>'+esc(t.title)+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+esc(t.done?"Completada":t.due<today()?"Vencida":t.due===today()?"Para hoy":"Pendiente")+'</td><td><button type="button" class="btn" data-task="'+esc(t.id)+'" data-done="'+Number(!t.done)+'">'+(t.done?"Reabrir":"Completar")+'</button> <button type="button" class="btn" data-delete="'+esc(t.id)+'">Eliminar</button></td></tr>').join("")+'</tbody></table></div>':note("No hay pendientes en esta vista.");
-   out.onclick=async e=>{const b=e.target.closest("button");if(!b)return;b.disabled=true;try{if(b.dataset.task)await api("/api/pendientes/"+b.dataset.task,"PATCH",{done:b.dataset.done==="1"});else if(b.dataset.delete&&confirm("¿Eliminar pendiente?"))await api("/api/pendientes/"+b.dataset.delete,"DELETE");else return;record("Pendiente",1);await draw();}catch(err){notify(err.message);}finally{b.disabled=false;}};
-  }catch(e){out.textContent="Servicio de pendientes no disponible: "+e.message;}};
-  const form=q(root,"task-form");if(form)form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector("button");b.disabled=true;try{await api("/api/pendientes","POST",Object.fromEntries(new FormData(form)));form.reset();record("Pendiente",1);await draw();}catch(err){notify(err.message);}finally{b.disabled=false;}};
-  q(root,"task-refresh").onclick=draw;await draw();
+  root.innerHTML=panel(notifications?"Notificaciones de pendientes":"Mis pendientes",
+   note("Tus tareas son privadas. Evita datos de pacientes. El aviso aparece en la fecha elegida (hora de Colombia) y permanece hasta que marques la tarea como completada.")+
+   (notifications?"":'<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label></div><button class="btn primary">Crear pendiente</button></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>')+
+   btn("task-refresh","Actualizar")+'<div id="task-rows" role="status">Cargando pendientes…</div>');
+  const out=q(root,"task-rows"),day=q(root,"task-day"),filter=q(root,"task-state");
+  const draw=()=>{
+   const items=cache.filter(t=>notifications?due(t):(!day.value||day.value===t.due)&&(filter.value==="all"||(filter.value==="due"?due(t):Boolean(t.done)===(filter.value==="done"))));
+   const html=(offline?"":note(Registro.status("pendientes")))+(offline?note("No se pudo sincronizar. Los datos pueden estar desactualizados."):"")+(items.length?
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarea</th><th>Fecha</th><th>Prioridad</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+items.map(t=>
+     '<tr><td>'+esc(t.title)+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+state(t)+'</td><td><button class="btn" data-task="'+esc(t.id)+'" data-done="'+Number(!t.done)+'">'+(t.done?"Reabrir":"Completada")+'</button> '+(due(t)?"":'<button class="btn" data-task="'+esc(t.id)+'" data-done="delete">Eliminar</button>')+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
+   if(out.lastContent!==html){out.innerHTML=html;out.lastContent=html;}
+  };
+  view={draw,out};
+  out.onclick=mutateTask;
+  const form=q(root,"task-form");
+  if(form){
+   day.onchange=filter.onchange=draw;
+   q(root,"task-today").onclick=()=>{day.value=today();filter.value="open";draw();};
+   q(root,"task-clear").onclick=()=>{day.value="";draw();};
+   form.onsubmit=async e=>{
+    e.preventDefault();
+    const b=form.querySelector("button"),data=Object.fromEntries(new FormData(form));
+    data.title=data.title.trim();
+    if(!data.title)return notify("Escribe la tarea.");
+    b.disabled=true;
+    try{
+     await Registro.request("/api/pendientes","POST",data);
+     form.reset();form.elements.due.value=today();day.value="";filter.value="open";
+     record("Pendiente",1);notify("Pendiente guardado.");
+     await refreshTasks();
+    }catch(err){notify(err.message);}finally{b.disabled=false;}
+   };
+  }
+  q(root,"task-refresh").onclick=refreshTasks;
+  await refreshTasks();
  }
  function workflow(root,audit=false){
   const available=bases.filter(b=>b&&!b.demo);
@@ -77,5 +171,5 @@ const Productivity=(()=>{
    }catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
  }
 
- return {record,history,tasks,workflow,templates,batchLookup};
+ return {mountTasks,record,history,tasks,workflow,templates,batchLookup};
 })();

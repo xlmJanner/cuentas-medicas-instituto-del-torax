@@ -11,8 +11,8 @@ const Archive=(()=>{
  // Los archivos originales se archivan después de comprobar que el formato puede abrirse.
  MedFiles.openFile=async file=>{const book=await originalOpen(file);if(enabled)await save(file);return book;};
  async function list(){
-  let cursor=null,files=[];
-  do{const q=cursor?"?cursor="+encodeURIComponent(cursor):"";const d=await (await request("/api/archivos"+q)).json();files.push(...d.files);cursor=d.cursor;}while(cursor&&files.length<1000);
+  let cursor=null,files=[];const seen=new Set();
+  do{const q=cursor?"?cursor="+encodeURIComponent(cursor):"";const d=await (await request("/api/archivos"+q)).json();files.push(...d.files);cursor=d.cursor;if(cursor&&seen.has(cursor))throw Error("No se pudo completar el listado de archivos.");seen.add(cursor);}while(cursor);
   return files;
  }
  async function get(item){const r=await request("/api/archivos/"+item.id);const f=new File([await r.arrayBuffer()],item.name);restored.add(f);return f;}

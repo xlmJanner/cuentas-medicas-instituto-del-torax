@@ -1,0 +1,139 @@
+"use strict";
+const ControlPagos=(()=>{
+ const api=(...args)=>Registro.request(...args);
+ const fields=["date","invoice","description","total","advance","tax","energy","dispute","net","paid"];
+ const labels=["Fecha factura","Factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Valor a pagar","Fecha de pago"];
+ const money=new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
+ const net=p=>p.total-p.advance-p.tax-p.energy-p.dispute;
+ const tax=total=>Math.round(total/50);
+ const values=p=>fields.map(k=>k==="net"?net(p):p[k]);
+ function input(k,i){
+  if(k==="net")return "";
+  const attrs=i===0||i===9?'type="date" min="0001-01-01" max="9999-12-31"':i<3?'maxlength="'+(i===1?50:300)+'"':'type="number" min="'+(i===3?1:0)+'" max="999999999999" step="1" '+(i>3?'value="0"':'');
+  return '<label class="field">'+labels[i]+'<input class="input" name="'+k+'" '+attrs+(i===2||i===9?'':' required')+'></label>';
+ }
+ async function render(root){
+  const write=Portal.canExport;
+  const box=document.createElement("div");
+  box.className="payments";
+  root.replaceChildren(box);
+  box.innerHTML=`<section class="section panel form-card">
+   <h2>Control de pagos SURA · Instituto del Tórax S.A.S.</h2>
+   <p class="note" id="pay-store"></p>
+   ${write?`<form><fieldset disabled>
+    <h3 id="pay-title">Registrar factura</h3>
+    <p class="note">Usa pesos colombianos enteros. Se descuenta el 2 % del total, redondeado al peso. Puedes ajustar la retención. Deja la fecha de pago vacía si está pendiente. Evita datos de pacientes.</p>
+    <div class="pay-grid">${fields.map(input).join("")}</div>
+    <div class="pay-toolbar"><output></output><button class="btn" type="button" id="pay-tax">Aplicar 2 %</button><button class="btn" type="button" id="pay-reset">Cancelar</button><button class="btn primary" id="pay-save">Guardar factura</button></div>
+   </fieldset></form>`:""}
+   <p role="status"></p>
+  </section>
+  <section class="section panel form-card">
+   <div class="pay-toolbar"><h2>Facturas</h2><button class="btn" id="pay-load">Actualizar</button>${write?'<button class="btn" id="pay-export" disabled>Exportar Excel</button>':""}</div>
+   <div class="pay-grid">
+    <label class="field">Factura o descripción<input class="input" type="search" id="pay-search"></label>
+    <label class="field">Año de factura<select class="input" id="pay-year"></select></label>
+    <label class="field">Estado<select class="input" id="pay-filter"><option>Todas</option><option>Pagadas</option><option>Pendientes</option></select></label>
+   </div>
+   <div class="pay-grid" id="pay-summary"></div>
+   <div id="pay-list"></div>
+  </section>`;
+  const q=s=>box.querySelector(s),form=q("form"),f=form?.elements;
+  const year=q("#pay-year"),search=q("#pay-search"),filter=q("#pay-filter");
+  let rows=[],shown=[],editing=null,auto=true,busy=false,ready=false;
+  function message(s,warn=false){q("[role=status]").textContent=s;q("[role=status]").classList.toggle("warning",warn);}
+  function lock(value){
+   busy=value;q("#pay-load").disabled=value;
+   if(write){
+    q("fieldset").disabled=value||!ready;
+    q("#pay-export").disabled=value||!ready||!shown.length;
+    q("#pay-list").querySelectorAll("button").forEach(b=>b.disabled=value||!ready);
+   }
+  }
+  function draw(){
+   const term=search.value.trim().toLowerCase();
+   shown=rows.filter(p=>(!year.value||p.date.slice(0,4)===year.value)&&(!filter.selectedIndex||Boolean(p.paid)===(filter.selectedIndex===1))&&[p.invoice,p.description].some(s=>s.toLowerCase().includes(term)));
+   const paid=shown.filter(p=>p.paid),pending=shown.filter(p=>!p.paid);
+   const stat=(title,list,amount)=>'<div class="pay-stat">'+title+' · '+list.length+'<strong>'+money.format(list.reduce((s,p)=>s+BigInt(amount(p)),0n))+'</strong></div>';
+   q("#pay-summary").innerHTML=stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
+   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+esc(typeof v==="number"?money.format(v):j===9&&!v?"Pendiente":v)+'</td>').join("")+(write?'<td><button class="btn" data-edit="'+i+'">Editar</button></td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
+   lock(busy);
+  }
+  function refresh(){
+   const selected=year.value;
+   rows.sort((a,b)=>b.date.localeCompare(a.date)||a.invoice.localeCompare(b.invoice));
+   const years=[...new Set(rows.map(p=>p.date.slice(0,4)))];
+   year.innerHTML='<option value="">Todos</option>'+years.map(y=>'<option>'+esc(y)+'</option>').join("");
+   if(years.includes(selected))year.value=selected;
+   draw();
+  }
+  async function load(){
+   lock(true);message("Consultando facturas…");
+   try{
+    const result=await api("/api/pagos");
+    if(!Array.isArray(result.payments))throw Error("Respuesta de pagos inválida.");
+    rows=result.payments;ready=true;
+    q("#pay-store").textContent=Registro.status("pagos");
+    refresh();message("");
+   }catch(e){ready=false;message("No se pudo actualizar. "+e.message,true);}
+   finally{lock(false);}
+  }
+  search.oninput=year.onchange=filter.onchange=()=>{if(ready)draw();};
+  q("#pay-load").onclick=load;
+  if(write){
+   function read(){
+    return Object.fromEntries(fields.filter(k=>k!=="net").map(k=>[k,f[k].type==="number"?Number(f[k].value):f[k].value.trim()]));
+   }
+   function preview(){
+    if(auto)f.tax.value=tax(Number(f.total.value));
+    f.paid.min=f.date.value||"0001-01-01";
+    q("output").textContent="Valor a pagar · "+money.format(net(read()));
+   }
+   function reset(){
+    form.reset();editing=null;auto=true;preview();
+    q("#pay-title").textContent="Registrar factura";q("#pay-save").textContent="Guardar factura";
+   }
+   form.oninput=e=>{if(e.target===f.tax)auto=false;preview();};
+   q("#pay-tax").onclick=()=>{auto=true;preview();};
+   q("#pay-reset").onclick=()=>{reset();message("");};
+   q("#pay-list").onclick=e=>{
+    const button=e.target.closest("[data-edit]");
+    if(!button||busy||!ready)return;
+    editing=shown[button.dataset.edit];
+    for(const k of fields)if(k!=="net")f[k].value=editing[k];
+    auto=editing.tax===tax(editing.total);preview();message("");
+    q("#pay-title").textContent="Editar factura "+editing.invoice;
+    q("#pay-save").textContent="Guardar cambios";f.invoice.focus();
+   };
+   form.onsubmit=async e=>{
+    e.preventDefault();if(busy||!ready)return;
+    const body=read();
+    if(!body.invoice)return message("Escribe el número de factura.",true);
+    if(net(body)<0)return message("Las deducciones superan el valor total.",true);
+    if(rows.some(p=>p.id!==editing?.id&&p.invoice.toUpperCase()===body.invoice.toUpperCase()))return message("Esta factura ya existe. Búscala y elige Editar.",true);
+    lock(true);message("Guardando…");
+    try{
+     if(editing)body.version=editing.version;
+     const {payment}=await api("/api/pagos"+(editing?"/"+encodeURIComponent(editing.id):""),editing?"PATCH":"POST",body);
+     if(!payment?.id)throw Error("Actualiza para comprobar el registro.");
+     rows=[payment,...rows.filter(p=>p.id!==payment.id)];
+     reset();refresh();
+     message("Factura "+payment.invoice+" guardada."+(shown.includes(payment)?"":" Los filtros actuales la ocultan."));
+    }catch(err){message("No se confirmó el guardado. "+err.message,true);}
+    finally{lock(false);}
+   };
+   q("#pay-export").onclick=async()=>{
+    if(!await Portal.authorize("exportacion")||!box.isConnected||!ready)return;
+    try{
+     const url=URL.createObjectURL(MedFiles.xlsxReport([labels,...shown.map(values)],true));
+     const a=document.createElement("a");a.href=url;a.download="Pagos_SURA_"+(year.value||"todos")+".xlsx";a.click();
+     setTimeout(()=>URL.revokeObjectURL(url),30000);
+     Productivity.record("Exportación",shown.length);
+    }catch(e){message(e.message,true);}
+   };
+   reset();
+  }
+  await load();
+ }
+ return {render};
+})();
