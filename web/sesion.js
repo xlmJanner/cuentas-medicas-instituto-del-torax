@@ -2,6 +2,7 @@
 const Portal = (() => {
   const level = Number(document.body.dataset.level);
   const username = document.body.dataset.user;
+  const name = document.querySelector("#usuario-menu")?.textContent.trim() || username;
   const levels = [
     null,
     ["Administración", "Todas las funciones y gestión de usuarios de los niveles 1 a 5."],
@@ -44,11 +45,12 @@ const Portal = (() => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   setInterval(() => { if (!document.hidden) verify(); }, 60000);
-  return Object.freeze({level,username,levels,canCross,canExport,canManage,start,authorize,request});
+  return Object.freeze({level,username,name,levels,canCross,canExport,canManage,start,authorize,request});
 })();
 
 const registroScopes = Object.create(null);
 const Registro = {
+  ownerName: (row, tipo) => row.ownerName || (registroScopes[tipo] !== "equipo" || row.canEdit === true ? Portal.name : "Nombre no disponible"),
   status: tipo => registroScopes[tipo]==="equipo" ? "Registros compartidos del equipo · Edición según permisos." : "Registros de tu cuenta · El acceso compartido aún no está habilitado en el servidor.",
   async request(path, method = "GET", body) {
     const result = await Portal.request(path, {
