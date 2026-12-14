@@ -57,3 +57,9 @@ En Espacio de trabajo → Control de pagos SURA, registra facturas por cuenta en
 En Productividad → Mis pendientes, los niveles 1 a 4 pueden filtrar sus tareas por fecha y estado. El aviso en el portal permanece desde el día indicado en Bogotá hasta completar la tarea. Se actualiza cada minuto mientras la pestaña está visible y al volver a ella. Los pagos y las tareas se guardan en D1. Evita datos de pacientes en estos campos. Las bases temporales y los RIPS conservan su tratamiento anterior.
 
 En la rama fuentes ejecuta `node scripts/compilar.mjs && node --test tests/*`. El inicio de sesión web/login.html se publica como index.html y el panel web/index.html como panel.html.
+
+## Versión 20261214-3 · Espacio limpio y colaboración
+
+El espacio de trabajo comienza sin bases de demostración. El Centro de ayuda reúne instrucciones por nivel sin importar archivos. Se conservan los originales reales guardados en el archivo privado y no se restauran automáticamente en las ranuras de trabajo.
+
+La fuente del Worker en `fuentes/server/cuentas.mjs` amplía las consultas de pagos, pendientes y plantillas a los niveles 1–4. La edición sigue restringida al propietario y al nivel autorizado; los recordatorios son personales. Los niveles 2–4 consultan el historial operativo compartido y el nivel 1 conserva el historial administrativo completo. No se modifican ni eliminan los registros existentes. Las nuevas facturas no pueden duplicar una ya registrada por otro usuario. Si el Worker anterior sigue desplegado, las consultas siguen siendo individuales; es necesario actualizar el Worker por separado y verificar con cuentas ficticias de distintos niveles antes de trabajar con datos reales.
