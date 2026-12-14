@@ -1,6 +1,6 @@
 "use strict";
 const Workspace=(()=>{
- const sections={"control-pagos":"Control de pagos SURA",inicio:"Inicio",fevrips:"RIPS y SISPRO",excel:"Herramientas de Excel",validacion:"Validación de bases",facturacion:"Facturación",radicacion:"Radicación",glosas:"Glosas",devoluciones:"Devoluciones",pagos:"Conciliación de pagos",autorizaciones:"Autorizaciones",indicadores:"Indicadores",historial:"Historial de actividades",configuracion:"Plantillas",auditoria:"Auditoría de bases",automatizaciones:"Automatizaciones",pendientes:"Mis pendientes",notificaciones:"Notificaciones"};
+ const sections={"control-pagos":"Control de pagos",inicio:"Inicio",fevrips:"RIPS y SISPRO",excel:"Herramientas de Excel",validacion:"Validación de bases",facturacion:"Facturación",radicacion:"Radicación",glosas:"Glosas",devoluciones:"Devoluciones",pagos:"Conciliación de pagos",autorizaciones:"Autorizaciones",indicadores:"Indicadores",historial:"Historial de actividades",configuracion:"Plantillas",auditoria:"Auditoría de bases",automatizaciones:"Automatizaciones",pendientes:"Mis pendientes",notificaciones:"Notificaciones"};
  const schemas={
  facturacion:{fields:["Factura","Fecha","Valor","Estado","Observación"],states:["Pendiente","Facturada","Anulada"],money:2},
  radicacion:{fields:["Factura","Fecha","Número de radicado","Estado","Observación"],states:["Pendiente","Radicada","Devuelta"]},
@@ -22,7 +22,7 @@ const Workspace=(()=>{
  const select=(id,opts,val)=>'<select class="input" id="'+id+'">'+options(opts,val)+'</select>';
  const input=(id,type="text",attrs="")=>'<input class="input" id="'+id+'" type="'+type+'" '+attrs+'>';
  const info=s=>'<p class="note">'+esc(s)+'</p>';
- const localNote="Información temporal de esta pestaña. No se envía a EPS SURA ni se guarda en el servidor. Exporta el resultado antes de cerrar o recargar.";
+ const localNote="Información temporal de esta pestaña. No se envía a la EPS ni se guarda en el servidor. Exporta el resultado antes de cerrar o recargar.";
  const money=v=>{const s=String(v??"").trim();if(!s)return NaN;const n=E.numeric(s,"cop");return n===null?NaN:Number(n);};
  const format=n=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(n);
  function date(v){const s=String(v??"").trim();let m=s.match(/^(\d{4})[-/]?(\d{2})[-/]?(\d{2})$/),y,mo,d;if(m){[,y,mo,d]=m;}else{m=s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);if(!m)return null;[,d,mo,y]=m;}const dt=new Date(Date.UTC(+y,+mo-1,+d));return dt.getUTCFullYear()===+y&&dt.getUTCMonth()===+mo-1&&dt.getUTCDate()===+d?dt:null;}
