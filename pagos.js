@@ -1,6 +1,9 @@
 "use strict";
 const ControlPagos=(()=>{
  const api=(...args)=>Registro.request(...args);
+ // Marca reversible en la descripción, compatible con el servidor actual.
+ const marker="⟦Papelera⟧ ";
+ const trash=p=>p.description.startsWith(marker);
  const fields=["date","invoice","description","total","advance","tax","energy","dispute","net","paid"];
  const labels=["Fecha factura","Factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Valor a pagar","Fecha de pago"];
  const money=new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
@@ -33,7 +36,7 @@ const ControlPagos=(()=>{
    <div class="pay-grid">
     <label class="field">Factura o descripción<input class="input" type="search" id="pay-search"></label>
     <label class="field">Año de factura<select class="input" id="pay-year"></select></label>
-    <label class="field">Estado<select class="input" id="pay-filter"><option>Todas</option><option>Pagadas</option><option>Pendientes de pago</option></select></label>
+    <label class="field">Estado<select class="input" id="pay-filter"><option>Todas</option><option>Pagadas</option><option>Pendientes de pago</option><option>Papelera</option></select></label>
    </div>
    <div class="pay-grid" id="pay-summary"></div>
    <div id="pay-list"></div>
@@ -46,17 +49,18 @@ const ControlPagos=(()=>{
    busy=value;q("#pay-load").disabled=value;
    if(write){
     q("fieldset").disabled=value||!ready;
-    q("#pay-export").disabled=value||!ready||!shown.length;
+    q("#pay-export").disabled=value||!ready||!shown.length||filter.selectedIndex===3;
     q("#pay-list").querySelectorAll("button").forEach(b=>b.disabled=value||!ready);
    }
   }
   function draw(){
    const term=search.value.trim().toLowerCase();
-   shown=rows.filter(p=>(!year.value||p.date.slice(0,4)===year.value)&&(!filter.selectedIndex||Boolean(p.paid)===(filter.selectedIndex===1))&&[p.invoice,p.description].some(s=>s.toLowerCase().includes(term)));
+   const bin=filter.selectedIndex===3;
+   shown=rows.filter(p=>trash(p)===bin&&(!year.value||p.date.slice(0,4)===year.value)&&(bin||!filter.selectedIndex||Boolean(p.paid)===(filter.selectedIndex===1))&&[p.invoice,p.description].some(s=>s.toLowerCase().includes(term)));
    const paid=shown.filter(p=>p.paid),pending=shown.filter(p=>!p.paid);
    const stat=(title,list,amount)=>'<div class="pay-stat">'+title+' · '+list.length+'<strong>'+money.format(list.reduce((s,p)=>s+BigInt(amount(p)),0n))+'</strong></div>';
-   q("#pay-summary").innerHTML=stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
-   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente pago")+'</span>':esc(typeof v==="number"?money.format(v):v))+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":'<button class="btn" data-edit="'+i+'">Editar</button>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
+   q("#pay-summary").innerHTML=bin?'<p class="note">Fuera de los totales y exportaciones. Restaura la factura para reutilizar su número.</p>':stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
+   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente pago")+'</span>':esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v))+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":bin?'<button class="btn restore" data-trash="'+i+'">Restaurar</button>':'<div class="pay-actions"><button class="btn" data-edit="'+i+'">Editar</button><button type="button" class="btn remove" data-trash="'+i+'">Eliminar</button></div>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
    lock(busy);
   }
   function refresh(){
@@ -96,7 +100,25 @@ const ControlPagos=(()=>{
    form.oninput=e=>{if(e.target===f.tax)auto=false;preview();};
    q("#pay-tax").onclick=()=>{auto=true;preview();};
    q("#pay-reset").onclick=()=>{reset();message("");};
-   q("#pay-list").onclick=e=>{
+   q("#pay-list").onclick=async e=>{
+    const action=e.target.closest("[data-trash]");
+    if(action){
+     const p=shown[Number(action.dataset.trash)];
+     if(!p||busy||!ready||p.canEdit===false)return;
+     const restore=trash(p),description=restore?p.description.slice(marker.length):marker+p.description;
+     if(description.length>300)return notify("Acorta la descripción a "+(300-marker.length)+" caracteres antes de mover la factura a la papelera.");
+     if(!confirm((restore?"¿Restaurar la factura ":"¿Mover a la papelera la factura ")+p.invoice+" por "+money.format(net(p))+"?"+(editing?.id===p.id?" Se descartarán los cambios sin guardar.":"")))return;
+     lock(true);
+     try{
+      const {payment}=await api("/api/pagos/"+encodeURIComponent(p.id),"PATCH",{...p,description});
+      if(payment?.id!==p.id||payment.description!==description)throw Error("El servidor no confirmó el cambio.");
+      rows=rows.map(r=>r.id===p.id?payment:r);
+      if(editing?.id===p.id)reset();
+      refresh();notify(restore?"Factura restaurada.":"Factura eliminada. Puedes recuperarla en Papelera.");
+     }catch(error){notify("Actualiza las facturas. "+error.message);}
+     finally{lock(false);}
+     return;
+    }
     const button=e.target.closest("[data-edit]");
     if(!button||busy||!ready)return;
     editing=shown[button.dataset.edit];if(!editing||editing.canEdit===false){editing=null;return;}
@@ -108,9 +130,10 @@ const ControlPagos=(()=>{
    form.onsubmit=async e=>{
     e.preventDefault();if(busy||!ready)return;
     const body=read();
+    if(trash(body))return message("Este prefijo está reservado para la papelera.",true);
     if(!body.invoice)return message("Escribe el número de factura.",true);
     if(net(body)<0)return message("Las deducciones superan el valor total.",true);
-    if(editing?.invoice.toUpperCase()!==body.invoice.toUpperCase()&&rows.some(p=>p.id!==editing?.id&&p.invoice.toUpperCase()===body.invoice.toUpperCase()))return message("Esta factura ya existe. Búscala y elige Editar.",true);
+    if(editing?.invoice.toUpperCase()!==body.invoice.toUpperCase()&&rows.some(p=>p.id!==editing?.id&&p.invoice.toUpperCase()===body.invoice.toUpperCase()))return message("Esta factura ya existe. Búscala en Todas o restáurala desde Papelera.",true);
     lock(true);message("Guardando…");
     try{
      if(editing)body.version=editing.version;
@@ -123,7 +146,7 @@ const ControlPagos=(()=>{
     finally{lock(false);}
    };
    q("#pay-export").onclick=async()=>{
-    if(!await Portal.authorize("exportacion")||!box.isConnected||!ready)return;
+    if(filter.selectedIndex===3||!await Portal.authorize("exportacion")||filter.selectedIndex===3||!box.isConnected||!ready)return;
     try{
      const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Usuario"],...shown.map(p=>[...values(p),Registro.ownerName(p,"pagos")])],true));
      const a=document.createElement("a");a.href=url;a.download="Pagos_"+(year.value||"todos")+".xlsx";a.click();
