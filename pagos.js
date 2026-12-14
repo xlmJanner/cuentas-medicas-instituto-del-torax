@@ -18,7 +18,7 @@ const ControlPagos=(()=>{
   box.className="payments";
   root.replaceChildren(box);
   box.innerHTML=`<section class="section panel form-card">
-   <h2>Control de pagos SURA · Instituto del Tórax S.A.S.</h2>
+   <h2>Control de pagos · Instituto del Tórax S.A.S.</h2>
    <p class="note" id="pay-store"></p>
    ${write?`<form><fieldset disabled>
     <h3 id="pay-title">Registrar factura</h3>
@@ -126,7 +126,7 @@ const ControlPagos=(()=>{
     if(!await Portal.authorize("exportacion")||!box.isConnected||!ready)return;
     try{
      const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Usuario"],...shown.map(p=>[...values(p),Registro.ownerName(p,"pagos")])],true));
-     const a=document.createElement("a");a.href=url;a.download="Pagos_SURA_"+(year.value||"todos")+".xlsx";a.click();
+     const a=document.createElement("a");a.href=url;a.download="Pagos_"+(year.value||"todos")+".xlsx";a.click();
      setTimeout(()=>URL.revokeObjectURL(url),30000);
      Productivity.record("Exportación",shown.length);
     }catch(e){message(e.message,true);}
