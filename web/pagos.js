@@ -56,7 +56,7 @@ const ControlPagos=(()=>{
    const paid=shown.filter(p=>p.paid),pending=shown.filter(p=>!p.paid);
    const stat=(title,list,amount)=>'<div class="pay-stat">'+title+' · '+list.length+'<strong>'+money.format(list.reduce((s,p)=>s+BigInt(amount(p)),0n))+'</strong></div>';
    q("#pay-summary").innerHTML=stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
-   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Registrado por</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+esc(typeof v==="number"?money.format(v):j===9&&!v?"Pendiente":v)+'</td>').join("")+'<td>'+esc(p.ownerName||"Tu cuenta")+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":'<button class="btn" data-edit="'+i+'">Editar</button>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
+   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Registrado por</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+esc(typeof v==="number"?money.format(v):j===9&&!v?"Pendiente":v)+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":'<button class="btn" data-edit="'+i+'">Editar</button>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
    lock(busy);
   }
   function refresh(){
@@ -125,7 +125,7 @@ const ControlPagos=(()=>{
    q("#pay-export").onclick=async()=>{
     if(!await Portal.authorize("exportacion")||!box.isConnected||!ready)return;
     try{
-     const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Registrado por"],...shown.map(p=>[...values(p),p.ownerName||"Tu cuenta"])],true));
+     const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Registrado por"],...shown.map(p=>[...values(p),Registro.ownerName(p,"pagos")])],true));
      const a=document.createElement("a");a.href=url;a.download="Pagos_SURA_"+(year.value||"todos")+".xlsx";a.click();
      setTimeout(()=>URL.revokeObjectURL(url),30000);
      Productivity.record("Exportación",shown.length);
