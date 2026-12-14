@@ -117,8 +117,8 @@ async function activityApi(req,env,me,path,m){
  if(path==="/api/actividad"&&m==="GET"){
   if(me.level>4)fail(403,"Historial no disponible para este nivel.");
   await auditSetup(db);
-  const {results}=await db.prepare("SELECT a.id,a.kind,a.quantity,a.ts,a.source,COALESCE(u.alias,u.username,'Cuenta eliminada') AS actor FROM portal_audit_v1 a LEFT JOIN portal_users u ON a.actor=u.id WHERE ?=1 OR a.actor=? ORDER BY a.ts DESC,a.id DESC LIMIT 500").bind(me.level,me.id).all();
-  return {events:results,scope:me.level===1?"equipo":"propio"};
+  const {results}=await db.prepare("SELECT a.id,a.kind,a.quantity,a.ts,a.source,COALESCE(u.alias,u.username,'Cuenta eliminada') AS actor FROM portal_audit_v1 a LEFT JOIN portal_users u ON a.actor=u.id WHERE ?=1 OR a.actor=? OR a.kind IN ('carga','cruce','consulta','duplicados','excel','exportacion','auditoria','automatizacion','plantilla','pendiente','pago','archivo_carga','archivo_lectura','archivo_eliminacion') ORDER BY a.ts DESC,a.id DESC LIMIT 500").bind(me.level,me.id).all();
+  return {events:results,scope:me.level===1?"equipo":"operativo"};
  }
  fail(405,"Método no disponible.");
 }
@@ -134,9 +134,9 @@ async function paymentsApi(req,env,me,path,m){
    tax INTEGER NOT NULL, energy INTEGER NOT NULL, dispute INTEGER NOT NULL,
    paid TEXT NOT NULL, version INTEGER NOT NULL, UNIQUE(owner,invoice))`);
  if(collection&&m==="GET"){
-  const {results}=await db.prepare(`SELECT id, invoice, date, description, total, advance, tax, energy, dispute, paid, version
-    FROM portal_payments_v1 WHERE owner=? ORDER BY date DESC, invoice`).bind(me.id).all();
-  return {payments:results};
+  const {results}=await db.prepare(`SELECT p.id, p.invoice, p.date, p.description, p.total, p.advance, p.tax, p.energy, p.dispute, p.paid, p.version, COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName, p.owner=? AS own
+    FROM portal_payments_v1 p LEFT JOIN portal_users u ON p.owner=u.id ORDER BY p.date DESC, p.invoice`).bind(me.id).all();
+  return {payments:results.map(({own,...p})=>({...p,canEdit:!!own&&me.level<=3})),scope:"equipo"};
  }
  if(m!==(collection?"POST":"PATCH"))fail(405,"Método no disponible.");
  const d=await body(req);
@@ -149,22 +149,22 @@ async function paymentsApi(req,env,me,path,m){
  const id=collection?crypto.randomUUID():path.split("/").pop();
  const fields=[invoice,date,description,total,advance,tax,energy,dispute,paid];
  if(collection){
-   const r=await run(db,"INSERT INTO portal_payments_v1 VALUES (?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields);
-   if(!r.meta.changes)fail(409,"Ya registraste esta factura.");
+   const r=await run(db,"INSERT INTO portal_payments_v1 SELECT ?,?,?,?,?,?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM portal_payments_v1 WHERE invoice=?) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields,invoice);
+   if(!r.meta.changes)fail(409,"Esta factura ya está registrada en el equipo.");
  }else{
    const r=await run(db,`UPDATE OR IGNORE portal_payments_v1 SET invoice=?,date=?,description=?,total=?,advance=?,tax=?,energy=?,dispute=?,paid=?,version=version+1
-     WHERE id=? AND owner=? AND version=?`,...fields,id,me.id,d.version);
+     WHERE id=? AND owner=? AND version=? AND (invoice=? OR NOT EXISTS (SELECT 1 FROM portal_payments_v1 other WHERE other.invoice=? AND other.id<>?))`,...fields,id,me.id,d.version,invoice,invoice,id);
    if(!r.meta.changes)fail(409,"Factura duplicada, modificada o no disponible. Actualiza la lista.");
  }
  await auditEvent(db,me.id,"pago",1).catch(()=>{});
- return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1}};
+ return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1,ownerName:me.name||me.alias||me.username,canEdit:true}};
 }
 async function productivityApi(req,env,me,path,m){
  if(me.level>4)fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB;
  await run(db,"CREATE TABLE IF NOT EXISTS portal_tasks_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, priority TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
  if(path==="/api/pendientes"&&m==="GET"){
-  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC").bind(me.id).all();return {tasks:results};
+  const {results}=await db.prepare("SELECT t.id,t.title,t.due,t.priority,t.done,t.created,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName,t.owner=? AS own FROM portal_tasks_v1 t LEFT JOIN portal_users u ON t.owner=u.id ORDER BY t.done,t.due,t.created DESC").bind(me.id).all();return {tasks:results.map(({own,...t})=>({...t,canEdit:!!own})),scope:"equipo"};
  }
  if(path==="/api/pendientes"&&m==="POST"){
   const d=await body(req),title=String(d.title||"").trim(),due=String(d.due||"");
@@ -183,7 +183,7 @@ async function templatesApi(req,env,me,path,m){
  const db=env.DB;
  await run(db,"CREATE TABLE IF NOT EXISTS portal_templates_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, config TEXT NOT NULL, created INTEGER NOT NULL)");
  if(path==="/api/plantillas"&&m==="GET"){
-  const {results}=await db.prepare("SELECT id,label,config,created FROM portal_templates_v1 WHERE owner=? ORDER BY created DESC LIMIT 30").bind(me.id).all();return {templates:results.map(t=>({...t,config:JSON.parse(t.config)}))};
+  const {results}=await db.prepare("SELECT t.id,t.label,t.config,t.created,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName,t.owner=? AS own FROM portal_templates_v1 t LEFT JOIN portal_users u ON t.owner=u.id ORDER BY t.created DESC").bind(me.id).all();return {templates:results.map(({own,...t})=>({...t,config:JSON.parse(t.config),canEdit:!!own})),scope:"equipo"};
  }
  if(path==="/api/plantillas"&&m==="POST"){
   const d=await body(req),label=String(d.label||"").trim(),c=d.config;
