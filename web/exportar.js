@@ -34,6 +34,11 @@
   }
   function colName(index){let name="";for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+((n-1)%26))+name;return name;}
   function xlsxReport(rows,numeric=false){return xlsxSheets([["Conciliación",rows]],numeric);}
+  function dateCell(text,ref){
+    const [day,month,year]=text.split("/").map(Number);
+    const serial=(Date.UTC(year,month-1,day)-Date.UTC(1899,11,30))/86400000;
+    return '<c r="'+ref+'" s="2" t="n"><v>'+serial+'</v></c>';
+  }
   function xlsxSheets(tabs,numeric=true) {
     const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rels="http://schemas.openxmlformats.org/package/2006/relationships",docRels="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const files=[],links=[],types=[],namesXML=[];
@@ -45,10 +50,14 @@
     for(const [title,rows] of tabs){
     const id=files.length+1;
     const sheet=['<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="16384" width="23" customWidth="1"/></cols><sheetData>'];
-    let n=0,last="A";const names=[];
+    let n=0,last="A",attendance=false;const names=[];
     for(const row of rows){n++;if(n===1){last=colName(row.length-1);for(let i=0;i<row.length;i++)names.push(colName(i));}
-      if(n===1&&styled)sheet[0]=sheet[0].replace('min="1" max="16384"','min="1" max="4" width="31" customWidth="1"/><col min="5" max="16384"');
-      const cells=row.map((v,i)=>numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'"'+(styled&&n===1?' s="1"':'')+' t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
+      if(n===1&&styled&&row[9]==="N° CITAS 2026"){
+       attendance=true;
+       const widths=[14,30,39,12,12,48,18,18,52,19,26];
+       sheet[0]=sheet[0].replace(/<cols>.*<\/cols>/,'<cols>'+row.map((_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(widths[i]||19)+'" customWidth="1"/>').join("")+'</cols>');
+      }else if(n===1&&styled)sheet[0]=sheet[0].replace('min="1" max="16384"','min="1" max="4" width="31" customWidth="1"/><col min="5" max="16384"');
+      const cells=row.map((v,i)=>attendance&&n>1&&(i===6||i===7||i>=11)&&v?dateCell(v,names[i]+n):numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'"'+(styled&&n===1?' s="1"':'')+' t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
       sheet.push('<row r="'+n+'">'+cells.join("")+'</row>');
     }
     sheet.push('</sheetData><autoFilter ref="A1:'+last+n+'"/></worksheet>');
@@ -57,7 +66,7 @@
     types.push('<Override PartName="/xl/worksheets/sheet'+id+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
     namesXML.push('<sheet name="'+xmlSafe(title).replace(/"/g,"&quot;")+'" sheetId="'+id+'" r:id="rId'+id+'"/>');
     }
-    if(styled)files.push(["xl/styles.xml",'<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF124E98"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
+    if(styled)files.push(["xl/styles.xml",'<styleSheet xmlns="'+ns+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF124E98"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
     return storeZip([
       ["[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+types.join("")+'</Types>'],
       ["_rels/.rels",'<Relationships xmlns="'+rels+'"><Relationship Id="rId1" Type="'+docRels+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
