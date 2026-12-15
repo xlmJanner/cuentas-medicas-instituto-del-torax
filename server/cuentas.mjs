@@ -172,7 +172,19 @@ async function productivityApi(req,env,me,path,m){
   const id=crypto.randomUUID();await run(db,"INSERT INTO portal_tasks_v1 VALUES (?,?,?,?,?,0,?)",id,me.id,title,due,d.priority,now());return {id};
  }
  const id=path.split("/").pop();if(!/^[a-f0-9-]{36}$/.test(id))fail(404,"Pendiente no disponible.");
- if(m==="PATCH"){const d=await body(req);if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=? WHERE id=? AND owner=?",Number(d.done),id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+ if(m==="PATCH"){
+  const d=await body(req);
+  if(d.title!==undefined){
+   const title=typeof d.title==="string"?d.title.trim():"";
+   if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!validDay(d.due)||!d.before)fail(400,"Revisa el título, la fecha y la prioridad.");
+   const prev=d.before;
+   const r=await run(db,`UPDATE portal_tasks_v1 SET title=?,due=?,priority=? WHERE id=? AND owner=? AND title=? AND due=? AND priority=? AND done=?
+    AND NOT EXISTS (SELECT 1 FROM portal_tasks_v1 WHERE owner=? AND id<>? AND lower(title)=lower(?) AND due=?)`,
+    title,d.due,d.priority,id,me.id,prev.title,prev.due,prev.priority,Number(!!prev.done),me.id,id,title,d.due);
+   if(!r.meta.changes)fail(409,"La tarea cambió, ya existe o no está disponible. Actualiza los pendientes.");
+   return {ok:true};
+  }
+  if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=? WHERE id=? AND owner=?",Number(d.done),id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
  if(m==="DELETE"){const r=await run(db,"DELETE FROM portal_tasks_v1 WHERE id=? AND owner=?",id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
  fail(405,"Método no disponible.");
 }

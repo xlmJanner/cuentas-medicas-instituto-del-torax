@@ -56,16 +56,6 @@ const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > na
 sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+(Portal.canCross?navItem("pendientes","Pendientes","book"):"")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Productividad","layers",Portal.canCross?[["automatizaciones","Automatizaciones","merge"],["notificaciones","Notificaciones","alert"]]:[])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
-const glass=document.createElement("button");
-glass.type="button";glass.className="btn glass-switch";sc.append(glass);
-function setGlass(on){
- document.body.classList.toggle("liquid",on);
- glass.setAttribute("aria-pressed",String(on));glass.textContent="Liquid Glass";
-}
-let enabled=true;
-try{enabled=localStorage.getItem("torax.apariencia")!=="clasica";}catch{}
-setGlass(enabled);
-glass.onclick=()=>{const on=!document.body.classList.contains("liquid");setGlass(on);try{localStorage.setItem("torax.apariencia",on?"glass":"clasica");}catch{}};
 
 }else{
 document.querySelector('[data-nav="usuarios"]').hidden=!Portal.canManage;
@@ -107,7 +97,7 @@ function cards(){
 }
 function renderHelp(){
  const sections=[["Cargar archivos","Selecciona una base vacía, arrastra o elige un archivo XLSX, CSV, TSV o TXT. Revisa hoja y encabezados antes de importar. No se cargan ejemplos. Los originales guardados están en el archivo compartido, si el servidor lo tiene habilitado."],["Consulta de pacientes","Carga una base, elige la columna de identificación y busca el documento completo. La búsqueda parcial requiere permiso de cruce."]];
- if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Bases cargadas","Consulta los archivos de tu sesión y selecciona originales previamente guardados. Retirar una base de trabajo no borra el archivo compartido."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Pendientes y notificaciones","Para repetir una tarea elige Semanal y el día. Al completarla se programa la siguiente semana. El recordatorio personal permanece hasta completar la tarea. Consulta los registros disponibles en el módulo."],["Automatizaciones e historial","Ejecuta limpiezas sobre copias y revisa las actividades según tu permiso."]);
+ if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Bases cargadas","Consulta los archivos de tu sesión y selecciona originales previamente guardados. Retirar una base de trabajo no borra el archivo compartido."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Pendientes y notificaciones","Para repetir una tarea elige Cada semana o Cada mes y la fecha. Al completarla se genera el próximo recordatorio. El recordatorio personal permanece hasta completar la tarea. Consulta los registros disponibles en el módulo."],["Automatizaciones e historial","Ejecuta limpiezas sobre copias y revisa las actividades según tu permiso."]);
  if(Portal.canExport)sections.push(["Quitar duplicados y exportar","Elige la clave y qué registro conservar. Revisa las filas retiradas, confirma y descarga una copia. Puedes deshacer la limpieza en la sesión."]);
  if(Portal.canManage)sections.push(["Usuarios y permisos","Administra las cuentas de acuerdo con tu nivel. No compartas credenciales. Los usuarios solo acceden a las funciones autorizadas."]);
 

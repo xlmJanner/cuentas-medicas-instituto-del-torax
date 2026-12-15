@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {fixture,testToken} from "./fixtures.mjs";
 
-test("Pagos y pendientes conservan datos entre sesiones y aíslan titulares",async t=>{
+test("Pagos y pendientes conservan datos entre sesiones y comparten lectura y restringen edición",async t=>{
  const {worker,env,db}=await fixture();
  t.after(()=>db.close());
  let token;
@@ -30,13 +30,18 @@ test("Pagos y pendientes conservan datos entre sesiones y aíslan titulares",asy
  const task={title:"Revisar cobros",priority:"Alta",due:"2026-12-14"};
  await request("pendientes",{...task,due:"2026-02-30"},400);
  const {id}=await request("pendientes",task);
+ const edit={...task,title:"↻ Mensual 31 · Revisar",due:"2027-01-31",priority:"Media",before:task};
+ await request("pendientes/"+id,{...edit,due:"2026-02-30"},400,"PATCH");
+ await request("pendientes/"+id,edit,200,"PATCH");
+ await request("pendientes/"+id,edit,409,"PATCH");
+ assert.equal((await request("pendientes")).tasks[0].title,edit.title);
  await request("salir",{});
  await login("admin");
  assert.deepEqual((await request("pagos")).payments,[updated.payment]);
  assert.equal((await request("pendientes")).tasks[0].done,0);
  await request("pendientes/"+id,{done:true},200,"PATCH");
  assert.equal((await request("pendientes")).tasks[0].done,1);
- for(const level of [3,4,5]){
+ for(const level of [2,3,4,5]){
    await login("admin");
    const username="nivel"+level;
    const {code}=await request("usuarios",{name:"Compañero",username,email:username+"@example.test",level});
@@ -44,11 +49,12 @@ test("Pagos y pendientes conservan datos entre sesiones y aíslan titulares",asy
    await login(username);
    if(level===5)await request("pagos",undefined,403);
    else{
-     assert.deepEqual((await request("pagos")).payments,[]);
-     assert.deepEqual((await request("pendientes")).tasks,[]);
+     assert.deepEqual((await request("pagos")).payments,[{...updated.payment,canEdit:false}]);
+     assert.equal((await request("pendientes")).tasks[0].canEdit,false);
+     await request("pendientes/"+id,edit,409,"PATCH");
      await request("pendientes/"+id,{done:false},404,"PATCH");
    }
-   await request(path,updated.payment,level===3?409:403,"PATCH");
-   await request("pagos",data,level===3?200:403);
+   await request(path,updated.payment,level<=3?409:403,"PATCH");
+   await request("pagos",data,level<=3?409:403);
  }
 });

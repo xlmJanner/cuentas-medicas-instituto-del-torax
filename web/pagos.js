@@ -32,7 +32,7 @@ const ControlPagos=(()=>{
    <p role="status"></p>
   </section>
   <section class="section panel form-card">
-   <div class="pay-toolbar"><h2>Facturas</h2><button class="btn" id="pay-load">Actualizar</button>${write?'<button class="btn" id="pay-export" disabled>Exportar Excel</button>':""}</div>
+   <div class="pay-toolbar"><h2>Facturas</h2><button class="btn" id="pay-load">Actualizar</button>${write?'<button class="btn" id="pay-export" disabled>Exportar Excel</button><button class="btn" id="pay-pdf" disabled>Exportar PDF</button>':""}</div>
    <div class="pay-grid">
     <label class="field">Factura o descripción<input class="input" type="search" id="pay-search"></label>
     <label class="field">Año de factura<select class="input" id="pay-year"></select></label>
@@ -49,7 +49,7 @@ const ControlPagos=(()=>{
    busy=value;q("#pay-load").disabled=value;
    if(write){
     q("fieldset").disabled=value||!ready;
-    q("#pay-export").disabled=value||!ready||!shown.length||filter.selectedIndex===3;
+    q("#pay-pdf").disabled=q("#pay-export").disabled=value||!ready||!shown.length||filter.selectedIndex===3;
     q("#pay-list").querySelectorAll("button").forEach(b=>b.disabled=value||!ready);
    }
   }
@@ -144,6 +144,13 @@ const ControlPagos=(()=>{
      message("Factura "+payment.invoice+" guardada."+(shown.includes(payment)?"":" Los filtros actuales la ocultan."));
     }catch(err){message("No se confirmó el guardado. "+err.message,true);}
     finally{lock(false);}
+   };
+   q("#pay-pdf").onclick=()=>{
+    if(!ready||busy||filter.selectedIndex===3)return;
+    const sum=items=>money.format(items.reduce((a,p)=>a+BigInt(net(p)),0n));
+    const info="Pagado "+sum(shown.filter(p=>p.paid))+"    |    Por cobrar "+sum(shown.filter(p=>!p.paid))+"    ·    COP";
+    Informes.save("Control de pagos",["Fecha","Factura","Descripción","Total","Anticipos y copagos","Retención","Energía","Glosa","Neto","Pago","Usuario"],
+     [60,63,123,76,70,66,60,60,78,60,64],shown.map(p=>[...values(p).map((v,i)=>typeof v==="number"?v.toLocaleString("es-CO"):i===9&&!v?"Pendiente":v),Registro.ownerName(p,"pagos")]),info);
    };
    q("#pay-export").onclick=async()=>{
     if(filter.selectedIndex===3||!await Portal.authorize("exportacion")||filter.selectedIndex===3||!box.isConnected||!ready)return;
