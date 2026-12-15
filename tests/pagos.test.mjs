@@ -41,6 +41,26 @@ test("Pagos compartidos y pendientes personales con edición y eliminación por 
  assert.equal((await request("pendientes")).tasks[0].done,0);
  await request("pendientes/"+id,{done:true},200,"PATCH");
  assert.equal((await request("pendientes")).tasks[0].done,1);
+ const invitation=await request("usuarios",{name:"Otra administración",username:"admin2",email:"admin2@example.test",level:1});
+ await request("activar",{code:invitation.code,password});
+ await login("admin2");
+ const shared=(await request("pagos")).payments[0];
+ assert.equal(shared.canEdit,true);assert.equal(shared.canDelete,false);
+ const changed=await request(path,{...shared,total:2000,ownerName:"Suplantado"},200,"PATCH");
+ assert.equal(changed.payment.ownerName,payment.ownerName);
+ assert.equal(changed.payment.canDelete,false);
+ await request(path,shared,409,"PATCH");
+ const removed={...changed.payment,description:"⟦Papelera⟧ Prueba"};
+ await request(path,removed,403,"PATCH");
+ await login("admin");
+ const mineAfterEdit=(await request("pagos")).payments[0];
+ assert.equal(mineAfterEdit.total,2000);assert.equal(mineAfterEdit.canDelete,true);
+ const deleted=await request(path,removed,200,"PATCH");
+ await login("admin2");
+ assert.equal((await request("pagos")).payments[0].canEdit,false);
+ await request(path,{...deleted.payment,description:"Prueba"},403,"PATCH");
+ await login("admin");
+ updated.payment=(await request(path,{...deleted.payment,description:"Prueba"},200,"PATCH")).payment;
  for(const level of [2,3,4,5]){
    await login("admin");
    const username="nivel"+level;
@@ -49,7 +69,7 @@ test("Pagos compartidos y pendientes personales con edición y eliminación por 
    await login(username);
    if(level===5)await request("pagos",undefined,403);
    else{
-     assert.deepEqual((await request("pagos")).payments,[{...updated.payment,canEdit:false}]);
+     assert.deepEqual((await request("pagos")).payments,[{...updated.payment,canEdit:false,canDelete:false}]);
    }
    assert.deepEqual(await request("pendientes"),{tasks:[],scope:"personal"});
    await request("pendientes/"+id,edit,409,"PATCH");
@@ -59,7 +79,7 @@ test("Pagos compartidos y pendientes personales con edición y eliminación por 
    await request("pendientes/"+own.id,edit,200,"PATCH");
    const mine=(await request("pendientes")).tasks;
    assert.equal(mine.length,1);assert.equal(mine[0].title,edit.title);assert.equal(mine[0].canEdit,true);
-   await request(path,updated.payment,level<=3?409:403,"PATCH");
+   await request(path,{...updated.payment,canEdit:true,canDelete:true},403,"PATCH");
    await request("pagos",data,level<=3?409:403);
    await login("admin");
    assert.deepEqual((await request("pendientes")).tasks.map(t=>t.id),[id]);

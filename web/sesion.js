@@ -5,10 +5,10 @@ const Portal = (() => {
   const name = document.querySelector("#usuario-menu")?.textContent.trim() || username;
   const levels = [
     null,
-    ["Administración", "Todas las funciones y gestión de usuarios de los niveles 1 a 5."],
-    ["Coordinación", "Todas las funciones de cuentas médicas y gestión de usuarios de los niveles 3 a 5."],
-    ["Análisis", "Consulta de pacientes, cruce de bases y exportación a Excel o CSV."],
-    ["Operación", "Consulta de pacientes y cruce de bases con revisión de diferencias."],
+    ["Administración", "Gestiona los niveles 1 a 5 y edita facturas de todo el equipo. Solo quien registró una factura puede eliminarla o restaurarla."],
+    ["Coordinación", "Gestiona usuarios de los niveles 3 a 5 y modifica únicamente sus propias facturas."],
+    ["Análisis", "Consulta de pacientes, cruce de bases y exportación a Excel o CSV. Puede modificar sus propias facturas."],
+    ["Operación", "Consulta de pacientes y cruce de bases con revisión de diferencias. Solo lectura en Control de pagos."],
     ["Consulta", "Carga de archivos locales, búsqueda exacta de pacientes y pendientes personales."]
   ];
   const canCross = level <= 4;
