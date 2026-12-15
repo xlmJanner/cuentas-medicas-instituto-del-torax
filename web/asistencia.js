@@ -61,22 +61,29 @@ const Asistencia=(()=>{
   if(!best)throw error||Error("No se pudo leer el archivo.");
   return best;
  }
+ function documentId(value){
+  const raw=String(value??"").normalize("NFKC").trim().toUpperCase().replace(/^'/,"").replace(/[\s\u200B-\u200D\uFEFF]/g,"");
+  if(!raw||/^(?:N\/?A|NULL|SINDATO|SINDOCUMENTO|#N\/?A|NAN)$/.test(raw))return "";
+  if(/^\d{1,3}(?:[.,]\d{3})+$/.test(raw))return raw.replace(/[.,]/g,"");
+  return raw.replace(/^(\d+)[.,]0+$/,"$1").replace(/[.\-‐‑–]/g,"");
+ }
  function combine(slots,expand=false){
-  const people=new Map(),typed=slots.every(s=>s.type>=0);
+  const people=new Map();
+  let diabetesAttended=0,hypertensionAttended=0,typeDifferences=0;
   let missing=0,extra=0,repeated=0,invalid=0,visits=0,max=2,yearTotal=0,noService=0,badAuth=0,conflicts=0,unmarked=0;
   slots.forEach((s,i)=>{
    const cols=[s.doc,s.type,s.sex,...(i===2?[s.first,s.second,s.visit,s.service,s.auth]:[s.name,s.age,s.phone,s.address,s.risk])].filter(c=>c>=0);
    if(!(s.doc>=0)||i===2&&!(s.auth>=0)||new Set(cols).size!==cols.length)throw Error("Revisa las columnas de "+sources[i]+". Elige columnas distintas para cada campo.");
    for(const {v} of s.base.rows){
-    const id=norm(v[s.doc]),type=norm(cell(v,s.type));
-    if(!id||typed&&!type){missing++;continue;}
-    const key=typed?JSON.stringify([type,id]):id;
+    const id=documentId(v[s.doc]),type=norm(cell(v,s.type));
+    if(!id){missing++;continue;}
+    const key=/^\d+$/.test(id)?id.replace(/^0+(?=\d)/,""):id;
     let p=people.get(key);
     if(!p){
      if(i===2){extra++;continue;}
      p={type,id,mask:0,dates:[],ids:new Map(),latest:"",service:"",auth:"",risks:new Set()};people.set(key,p);
     }
-    if(!typed&&type&&p.type&&type!==p.type)throw Error("Hay un número con distintos tipos de identificación. Selecciona el tipo de documento en todas las bases cargadas para evitar mezclar pacientes.");
+    if(type&&p.type&&type!==p.type)p.typeDifference=true;
     p.type||=type;
     p.sex||=cell(v,s.sex);
     if(i<2){
@@ -110,10 +117,13 @@ const Asistencia=(()=>{
   if(expand&&max>16371)throw Error("El número de citas supera el límite de columnas de Excel.");
   const head=headers.slice();
   if(expand)for(let i=3;i<=max;i++)head.push("FECHA CITA "+i);
-  const rows=[[head],[head]],counts=[0,0,0,0];
+  const review=new Set(),rows=[[head],[head]],counts=[0,0,0,0];
   for(const p of people.values()){
    counts[p.mask]++;
    const dates=p.dates.filter(Boolean).sort(),attended=p.dates.length>0;
+   if(p.typeDifference){typeDifferences++;review.add(p.id);}
+   if(attended&&(p.mask&2))diabetesAttended++;
+   if(attended&&(p.mask&1))hypertensionAttended++;
    invalid+=p.dates.length-dates.length;
    const count=dates.filter(d=>d.startsWith("2026-")).length;
    yearTotal+=count;
@@ -125,7 +135,7 @@ const Asistencia=(()=>{
    if(expand)for(let i=2;i<dates.length;i++)row.push(display(dates[i]));
    rows[attended?0:1].push(row);
   }
-  return {rows,counts,missing,extra,repeated,invalid,visits,yearTotal,noService,badAuth,conflicts,unmarked,total:people.size};
+  return {rows,counts,review,diabetesAttended,hypertensionAttended,typeDifferences,missing,extra,repeated,invalid,visits,yearTotal,noService,badAuth,conflicts,unmarked,total:people.size};
  }
  function render(root){
   const slots=sources.map(()=>({})),q=id=>root.querySelector("#att-"+id);
@@ -133,7 +143,7 @@ const Asistencia=(()=>{
   root.innerHTML='<section class="section panel form-card att"><div class="section-heading"><h2>Asistencia a citas</h2><div class="actions">'+(Portal.canExport?'<button class="btn" id="att-blank">Descargar plantilla vacía</button>':'')+'<button class="btn" id="att-clear">Limpiar</button></div></div>'+
    '<p class="body-copy">Carga las tres bases. La hoja, los encabezados y las columnas se detectan automáticamente. Los datos se procesan en este navegador.</p>'+
    '<div class="att-grid">'+sources.map((label,i)=>'<section><h3>'+ (i+1)+' · '+label+'</h3><input type="file" aria-label="Base de '+label+'" id="att-file'+i+'" accept=".xlsx,.csv,.tsv,.txt"><div id="att-slot'+i+'"></div></section>').join("")+'</div>'+
-   '<p class="note">Cada fila de Atenciones cuenta como una cita. Fecha Emision Autorizacion ID determina las fechas, el conteo de 2026 y la última prestación.</p><label class="checkrow"><input id="att-expand" type="checkbox"> Agregar columnas para la tercera cita y las siguientes</label>'+
+   '<p class="note">El cruce usa únicamente el número de documento. Cada fila de Atenciones cuenta como una cita. Fecha Emision Autorizacion ID determina las fechas, el conteo de 2026 y la última prestación.</p><label class="checkrow"><input id="att-expand" type="checkbox"> Agregar columnas para la tercera cita y las siguientes</label>'+
    '<div class="actions"><button class="btn primary" id="att-run" disabled>Cruzar</button></div><div id="att-msg" role="status"></div><div id="att-result"></div></section>';
   function invalidate(){
    revision++;q("result").replaceChildren();q("msg").textContent="";
@@ -217,13 +227,13 @@ const Asistencia=(()=>{
     const data=combine(slots,q("expand").checked);
     Workspace.record("Cruce",data.total);
     const {rows,counts,invalid,missing,extra,repeated}=data;
-    q("msg").textContent=[...slots.slice(0,2).map((s,i)=>s.risk<0?"Falta seleccionar la columna de riesgo en "+sources[i]+".":""),data.unmarked&&data.unmarked+" pacientes sin clasificación de riesgo.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",missing&&missing+" filas sin identificación completa excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
-    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
+    q("msg").textContent=[...slots.slice(0,2).map((s,i)=>s.risk<0?"Falta seleccionar la columna de riesgo en "+sources[i]+".":""),data.unmarked&&data.unmarked+" pacientes sin clasificación de riesgo.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",data.typeDifferences&&data.typeDifferences+" documentos con tipos distintos. Se cruzaron por número. Se indican en la vista previa.",missing&&missing+" filas sin número de documento excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
+    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Diabetes en Atenciones",data.diabetesAttended],["Hipertensión en Atenciones",data.hypertensionAttended],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><p class="body-copy">Los conteos por diagnóstico incluyen a quienes tienen ambas marcas. Cada documento cuenta una sola vez por diagnóstico, aunque tenga varias citas.</p><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
     let tab=rows[0].length>1?0:1,page=0;
     function draw(){
      const list=rows[tab],pages=Math.max(1,Math.ceil((list.length-1)/25));
      titles.forEach((_,i)=>q("tab"+i).setAttribute("aria-pressed",String(i===tab)));
-     const row=(r,tag)=>'<tr>'+r.slice(0,30).map(c=>'<'+tag+'>'+esc(c)+'</'+tag+'>').join("")+'</tr>';
+     const row=(r,tag)=>'<tr>'+r.slice(0,30).map((c,i)=>'<'+tag+'>'+esc(c)+(i===0&&tag==="td"&&data.review.has(r[1])?' <mark>Tipo distinto</mark>':'')+'</'+tag+'>').join("")+'</tr>';
      q("table").innerHTML=list.length===1?'<p class="note">No hay pacientes en este grupo.</p>':(list[0].length>30?'<p>Vista previa de las primeras 30 columnas.</p>':'')+'<div class="tbl-wrap"><table class="tbl"><thead>'+row(list[0],"th")+'</thead><tbody>'+list.slice(1+page*25,26+page*25).map(r=>row(r,"td")).join("")+'</tbody></table></div>';
      q("prev").disabled=!page;q("next").disabled=page>=pages-1;q("page").textContent=(page+1)+" de "+pages;
     }

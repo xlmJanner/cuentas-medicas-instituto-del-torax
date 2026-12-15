@@ -30,9 +30,24 @@ test("fecha inválida y cita repetida",()=>{
  const s=inputs();s[2]=base("Documento;Fecha;Id\n001;31/02/2026;A\n001;31/02/2026;A");s[2].visit=2;
  const r=A.combine(s);assert.equal(r.visits,1);assert.equal(r.invalid,1);assert.equal(r.rows[0][1][13],0);assert.equal(r.rows[0][1][14],"ASISTIÓ");
 });
-test("tipo de documento separa pacientes con igual número",()=>{
- const s=inputs();s.forEach((x,i)=>{x.type=3;x.base.rows.forEach(r=>r.v[3]=i===1?"TI":"CC");});
- const r=A.combine(s);assert.equal(r.total,5);assert.equal(r.counts[3],0);
+test("el tipo distinto o vacío no excluye un número coincidente",()=>{
+ const s=inputs();s.forEach((x,i)=>{x.type=3;x.base.rows.forEach(r=>r.v[3]=["CC","TI",""][i]);});
+ const r=A.combine(s);assert.equal(r.total,4);assert.equal(r.counts[3],1);
+ assert.equal(r.diabetesAttended,2);assert.equal(r.hypertensionAttended,1);
+ assert.equal(r.typeDifferences,1);assert.equal(r.rows[0][1][0],"CC");
+});
+test("33 documentos únicos de diabetes con repeticiones, formato de Excel y doble diagnóstico",()=>{
+ const s=inputs();
+ s[0].base.rows=[{v:["1.234.001","CC"]}];
+ s[1].base.rows=Array.from({length:35},(_,i)=>({v:["0"+(1234000+i),"TI"]}));
+ s[2].base.rows=Array.from({length:33},(_,i)=>({v:[String(1234000+i)+".0","20260101","1"]}));
+ s[2].base.rows.push({v:["1 234 001","20260202",""]},{v:["","20260303","CC"]});
+ s[0].type=s[1].type=1;s[2].type=2;
+ const r=A.combine(s);
+ assert.equal(r.diabetesAttended,33);assert.equal(r.hypertensionAttended,1);
+ assert.equal(r.rows[0].length,34);assert.equal(r.rows[1].length,3);assert.equal(r.yearTotal,34);
+ assert.equal(r.rows[0][1][13],2);assert.equal(r.rows[0][1][8],"HIPERTENSIÓN - DIABETES");
+ s[2].base.rows.shift();assert.equal(A.combine(s).diabetesAttended,32);
 });
 test("fechas de Excel, ISO y día/mes/año",()=>{
  assert.equal(A.dateKey("46023"),"2026-01-01");
