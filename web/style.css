@@ -115,3 +115,12 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 #task-cancel[hidden]{display:none}
 #task-pdf,#task-cancel{margin-inline-start:8px}
 @media(pointer:coarse){.task-icon{width:42px;height:42px}}
+.pay-icon{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:12px;cursor:pointer;padding:0;border:1px solid #9cc9fc;background:#eef6ff;color:#145798}
+.pay-icon.remove{background:#fff0f3;color:#aa1732;border-color:#fda6b5}
+.pay-icon.restore{background:#e3faed;color:#006239;border-color:#79d6aa}
+.pay-icon svg{width:18px;height:18px;pointer-events:none}
+.pay-icon:hover:not(:disabled){filter:brightness(.94)}
+.pay-icon:disabled{opacity:.55;cursor:wait}
+.pay-icon:focus-visible{outline:3px solid #1562bd;outline-offset:2px}
+#reset-user{display:grid;gap:12px}
+@media(pointer:coarse){.pay-icon{width:42px;height:42px}}

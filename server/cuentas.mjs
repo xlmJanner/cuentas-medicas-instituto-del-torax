@@ -274,8 +274,20 @@ async function api(req,env,ctx){
     if(typeof d.password!=="string"||d.password.length>128||login.length>254)fail(400,"Revisa los datos de ingreso.");
     await rate(db,req,login);
     const u=await one(db,"SELECT * FROM portal_users WHERE alias=? OR email=?",login,login);
-    const encoded=await credential(d.password,env.PORTAL_PEPPER,u?.credential?.split(".")[0]||"0".repeat(64));
-    if(!u?.active||!equal(u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
+    let encoded=await credential(d.password,env.PORTAL_PEPPER,u?.credential?.split(".")[0]||"0".repeat(64));
+    const temporary=u?.credential?.match(/^([a-f0-9]{64}\.[a-f0-9]{64})\.temp\.(\d+)$/);
+    if(!u?.active||!equal(temporary?temporary[1]:u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
+    if(temporary){
+      if(Number(temporary[2])<=now())fail(403,"La contraseña temporal venció. Solicita una nueva.");
+      if(d.replacement===undefined)return {changeRequired:true};
+      passwordPolicy(d.replacement);
+      if(d.password===d.replacement)fail(400,"Elige una contraseña distinta de la temporal.");
+      encoded=await credential(d.replacement,env.PORTAL_PEPPER);
+      const changed=await run(db,"UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND active=1 AND version=? AND credential=? AND ?>?",encoded,u.id,u.version,u.credential,Number(temporary[2]),now());
+      if(changed.meta.changes!==1)fail(409,"La contraseña temporal ya no está disponible.");
+      u.version++;
+    }else if(d.replacement!==undefined)fail(409,"Vuelve a iniciar sesión.");
+
     const token=random();await run(db,"DELETE FROM portal_sessions WHERE expires<=?",now());
     await run(db,"INSERT INTO portal_sessions VALUES (?,?,?,?)",await sha(token),u.id,now()+8*3600,await sha(encoded));
     await auditEvent(db,u.id,"sesion").catch(()=>{});return {token,user:{...publicUser(u),filesEnabled:filesReady(env)}};
@@ -311,6 +323,26 @@ async function api(req,env,ctx){
     const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,credential=?,activation=NULL,activation_until=NULL,version=version+1 WHERE id=? AND version=? AND active=1 AND level<=2",alias,email,name,next,me.id,me.version);
     if(!r.meta.changes)fail(409,"La cuenta cambió. Vuelve a intentarlo.");await auditEvent(db,me.id,"perfil",1).catch(()=>{});return {ok:true};
   }
+  if(/^\/api\/usuarios\/[a-z0-9-]+\/contrasena$/.test(path)&&m==="POST"){
+    const id=path.split("/")[3];
+    if(me.level>2||id===me.id)fail(403,"No puedes restablecer esta cuenta.");
+    const d=await body(req);
+    if(typeof d.current!=="string"||d.current.length>128||!Number.isInteger(d.version))fail(400,"Revisa los datos.");
+    passwordPolicy(d.temporary);
+    if(d.temporary===d.current)fail(400,"Usa una contraseña temporal distinta de la tuya.");
+    await rate(db,req,"admin-reset:"+me.id,8);
+    if(!equal(me.credential,await credential(d.current,env.PORTAL_PEPPER,me.credential.split(".")[0])))fail(403,"Comprueba tu contraseña actual.");
+    const next=await credential(d.temporary,env.PORTAL_PEPPER)+".temp."+(now()+86400);
+    const changed=await run(db,`UPDATE portal_users SET credential=?,activation=NULL,activation_until=NULL,subject=NULL,version=version+1
+     WHERE id=? AND version=? AND active=1 AND (level>=3 OR ?=1)
+     AND EXISTS(SELECT 1 FROM portal_users a JOIN portal_sessions s ON s.user_id=a.id
+      WHERE a.id=? AND a.active=1 AND a.level=? AND a.credential=? AND s.digest=? AND s.expires>?)`,
+      next,id,d.version,me.level,me.id,me.level,me.credential,sid,now());
+    if(changed.meta.changes!==1)fail(409,"La cuenta cambió o no tienes permiso. Actualiza la lista.");
+    await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);
+    await auditEvent(db,me.id,"usuario_clave",1).catch(()=>{});
+    return {ok:true};
+  }
   if(/^\/api\/usuarios\/[a-z0-9-]+\/sesiones$/.test(path)&&m==="DELETE"){
     if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
     const id=path.split("/")[3];if(id===me.id)fail(400,"Usa Cerrar sesión para tu propia cuenta.");
@@ -321,7 +353,7 @@ async function api(req,env,ctx){
   if(!/^\/api\/usuarios(?:\/[a-z0-9-]+)?$/.test(path))fail(404,"Recurso no disponible.");
   if(me.level>2)fail(403,"Tu nivel no permite administrar cuentas.");
   if(path==="/api/usuarios"&&m==="GET"){
-    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true,ownerDeletion:true,sessionRevocation:true};
+    const {results}=await db.prepare("SELECT * FROM portal_users WHERE ?=1 OR level>=3 OR id=? ORDER BY level,name").bind(me.level,me.id).all();return {users:results.map(publicUser),identityEditing:true,accountDeletion:true,ownerDeletion:true,sessionRevocation:true,passwordReset:true};
   }
   if(m==="DELETE"&&path!=="/api/usuarios"){
     const id=path.split("/").pop(),d=await body(req);
