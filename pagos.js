@@ -4,6 +4,15 @@ const ControlPagos=(()=>{
  // Marca reversible en la descripción, compatible con el servidor actual.
  const marker="⟦Papelera⟧ ";
  const trash=p=>p.description.startsWith(marker);
+ const symbols={
+  edit:["Editar","M4 16L16 4l4 4L8 20H4zM13 7l4 4"],
+  remove:["Eliminar","M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"],
+  restore:["Restaurar","M3 11a9 9 0 1 1 2 7M3 4v7h7"]
+ };
+ function action(kind,i,p){
+  const [label,path]=symbols[kind],name=esc(label+" factura "+p.invoice);
+  return '<button type="button" class="pay-icon '+kind+'" data-'+(kind==="edit"?"edit":"trash")+'="'+i+'" title="'+name+'" aria-label="'+name+'"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></button>';
+ }
  const fields=["date","invoice","description","total","advance","tax","energy","dispute","net","paid"];
  const labels=["Fecha factura","Factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Valor a pagar","Fecha de pago"];
  const money=new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
@@ -60,7 +69,7 @@ const ControlPagos=(()=>{
    const paid=shown.filter(p=>p.paid),pending=shown.filter(p=>!p.paid);
    const stat=(title,list,amount)=>'<div class="pay-stat">'+title+' · '+list.length+'<strong>'+money.format(list.reduce((s,p)=>s+BigInt(amount(p)),0n))+'</strong></div>';
    q("#pay-summary").innerHTML=bin?'<p class="note">Fuera de los totales y exportaciones. Restaura la factura para reutilizar su número.</p>':stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
-   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente pago")+'</span>':esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v))+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":bin?'<button class="btn restore" data-trash="'+i+'">Restaurar</button>':'<div class="pay-actions"><button class="btn" data-edit="'+i+'">Editar</button><button type="button" class="btn remove" data-trash="'+i+'">Eliminar</button></div>')+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
+   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(write?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente pago")+'</span>':esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v))+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(write?'<td>'+(p.canEdit===false?"Solo consulta":bin?action("restore",i,p):'<div class="pay-actions">'+action("edit",i,p)+action("remove",i,p)+'</div>' )+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
    lock(busy);
   }
   function refresh(){

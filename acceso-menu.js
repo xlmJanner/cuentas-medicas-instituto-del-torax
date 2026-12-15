@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261214-10";
+  const sessionKey="torax-session-v3", version="20261214-11";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -93,6 +93,7 @@ const Access=(()=>{
   if(!restoring)response("/api/estado",{headers:{"Content-Type":"application/json"}})
     .then(async res=>{if(!res.ok || !(await res.json()).disponible)throw Error();})
     .catch(()=>{form.querySelector("#mensaje").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
+  let temporaryLogin=null;
   form.onsubmit=async e=>{
     e.preventDefault();const button=submit,feedback=form.querySelector("#mensaje");feedback.textContent="";button.disabled=true;
     try{
@@ -108,7 +109,26 @@ const Access=(()=>{
         for(const toggle of form.querySelectorAll('.eye-control[aria-pressed="true"]'))toggle.click();
         form.reset();document.querySelector("#title").textContent="Iniciar sesión";document.querySelector("#identidad").hidden=false;form.elements.username.required=true;
         document.querySelector("#confirmacion").hidden=true;form.elements.confirm.required=false;form.elements.password.minLength=0;form.elements.password.autocomplete="current-password";document.querySelector("#etiqueta").textContent="Contraseña";button.textContent="Ingresar";feedback.textContent="Contraseña guardada. Ya puedes entrar.";form.elements.username.focus();
-      }else{const d=await call("/api/login",{username:form.elements.username.value,password:form.elements.password.value});token=d.token;me=d.user;tabWrite(token);
+      }else{
+        if(temporaryLogin&&pass.value!==confirm.value)throw Error("Las contraseñas no coinciden.");
+        const credentials=temporaryLogin?{...temporaryLogin,replacement:pass.value}:{username:form.elements.username.value,password:pass.value};
+        const d=await call("/api/login",credentials);
+        if(d.changeRequired){
+          temporaryLogin=credentials;
+          for(const toggle of form.querySelectorAll('.eye-control[aria-pressed="true"]'))toggle.click();
+          pass.value=confirm.value="";
+          pass.minLength=confirm.minLength=12;pass.autocomplete="new-password";
+          pass.placeholder="Elige una contraseña personal";
+          form.elements.username.readOnly=true;
+          document.querySelector("#confirmacion").hidden=false;
+          confirm.closest(".password-control").hidden=false;confirm.required=true;
+          document.querySelector("#title").textContent="Cambia tu contraseña";
+          document.querySelector("#etiqueta").textContent="Nueva contraseña · mínimo 12 caracteres";
+          recovery.hidden=true;button.textContent="Guardar e ingresar";
+          other.hidden=false;other.onclick=()=>{temporaryLogin=null;form.reset();location.reload();};
+          pass.focus();return;
+        }
+        temporaryLogin=null;token=d.token;me=d.user;tabWrite(token);
         let warning="";
         if(form.elements.recordar.checked){try{activeCookie=await Dispositivo.remember(token);}catch{warning="Ingresaste, pero este navegador no permitió recordar la sesión.";}}
         if(!form.elements.recordar.checked)Dispositivo.forget();

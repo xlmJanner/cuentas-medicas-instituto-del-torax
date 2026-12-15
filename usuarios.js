@@ -19,11 +19,40 @@ const Users = (() => {
       list=data.users;identityEditing=data.identityEditing===true;accountDeletion=data.accountDeletion===true;ownerDeletion=data.ownerDeletion===true;sessionRevocation=data.sessionRevocation===true;
       if(!list.length){el.innerHTML='<p class="empty">Aún no hay usuarios en los niveles que administras.</p>';return;}
       el.innerHTML='<div class="tbl-wrap"><table class="tbl users-table"><thead><tr><th>Usuario</th><th>Nivel</th><th>Estado</th><th>Acción</th></tr></thead><tbody>'+list.map(u=>
-        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn")+(canDelete(u)?btn("user-delete-"+u.id,"Eliminar","trash","btn"):"")+(sessionRevocation?' <button type="button" class="btn" data-revoke="'+esc(u.id)+'">Cerrar sesiones</button>':""):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
+        '<tr><td><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.email)+'</small></td><td>'+esc(label(u.level))+'</td><td>'+esc(!u.active?"Desactivado":u.linked?"Activo":"Pendiente de primer ingreso")+'</td><td>'+(u.username===Portal.username?'<button class="btn" type="button" data-self-profile>Editar mi cuenta</button>':canEdit(u)?btn("user-edit-"+u.id,"Editar","settings","btn")+(data.passwordReset&&u.active?' <button type="button" class="btn" data-set-pass="'+esc(u.id)+'">Restablecer contraseña</button>':"")+(canDelete(u)?btn("user-delete-"+u.id,"Eliminar","trash","btn"):"")+(sessionRevocation?' <button type="button" class="btn" data-revoke="'+esc(u.id)+'">Cerrar sesiones</button>':""):'<span class="dash">Protegida</span>')+'</td></tr>').join("")+'</tbody></table></div>';
       if(!identityEditing||!accountDeletion||!ownerDeletion){const note=document.createElement("p");note.className="note";note.style.padding="12px";note.textContent="El servicio de cuentas todavía no tiene la última actualización de permisos. Algunas acciones no están disponibles hasta actualizar el servidor.";el.prepend(note);}
+      el.querySelectorAll("[data-set-pass]").forEach(b=>b.onclick=()=>setPass(b.dataset.setPass));
       el.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{if(!confirm("¿Cerrar todas las sesiones de esta cuenta?"))return;b.disabled=true;try{await Portal.request("/api/usuarios/"+encodeURIComponent(b.dataset.revoke)+"/sesiones",{method:"DELETE"});notify("Sesiones revocadas.");}catch(e){notify(e.message);}finally{b.disabled=false;}});
       el.querySelector("[data-self-profile]")?.addEventListener("click",()=>document.getElementById("mi-cuenta").click());
     } catch(e) {const el=$("#user-list");if(el && seq===requestId){el.replaceChildren();const p=document.createElement("p");p.className="empty";p.textContent=e.message;el.append(p);const retry=document.createElement("button");retry.type="button";retry.className="btn";retry.textContent="Volver a cargar";retry.onclick=render;el.append(retry);}}
+  }
+  function setPass(id){
+    const u=list.find(row=>row.id===id);
+    if(!u?.active||!canEdit(u))return;
+    modal("Restablecer contraseña",`<form id="reset-user">
+     <p class="body-copy"><strong>${esc(u.name)}</strong> · ${esc(u.username)} · Nivel ${u.level}</p>
+     <p class="note">Se cerrarán las sesiones y se invalidarán los enlaces anteriores. Entrega la clave temporal en privado. Vence en 24 horas y deberá cambiarse al ingresar.</p>
+     <label class="field">Tu contraseña de administrador<input name="current" class="input" type="password" autocomplete="current-password" maxlength="128" required></label>
+     <label class="field">Contraseña temporal de la otra persona<input name="temporary" class="input" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="De 12 a 128 caracteres" required></label>
+     <label class="field">Confirmar contraseña temporal<input name="repeat" class="input" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+     <p role="alert" class="form-error"></p><div class="actions"><button type="button" class="btn" data-do="close">Cancelar</button><button type="submit" class="btn primary">Asignar contraseña temporal</button></div></form>`);
+    const f=$("#reset-user"),dialog=$("#modal"),msg=f.querySelector("[role=alert]");
+    prepararContrasenas(f);
+    dialog.addEventListener("close",()=>f.reset(),{once:true});
+    f.onsubmit=async e=>{
+     e.preventDefault();
+     const b=f.querySelector("[type=submit]"),{current,temporary,repeat}=Object.fromEntries(new FormData(f));
+     if(b.disabled)return;
+     if(temporary!==repeat){msg.textContent="Las contraseñas temporales no coinciden.";return;}
+     b.disabled=true;msg.textContent="";
+     try{
+      await Portal.request("/api/usuarios/"+encodeURIComponent(id)+"/contrasena",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current,temporary,version:u.version})});
+      f.reset();if(f.isConnected&&dialog.open)dialog.close();
+      notify("Contraseña temporal asignada. La persona debe cambiarla al ingresar.");
+      if($("#user-list"))await render();
+     }catch(err){msg.textContent=err.message;f.elements.current.value="";}
+     finally{b.disabled=false;}
+    };
   }
   function edit(id) {
     if(!Portal.canManage)return;
