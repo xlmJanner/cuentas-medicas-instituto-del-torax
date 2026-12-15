@@ -52,12 +52,12 @@
     const sheet=['<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="16384" width="23" customWidth="1"/></cols><sheetData>'];
     let n=0,last="A",attendance=false;const names=[];
     for(const row of rows){n++;if(n===1){last=colName(row.length-1);for(let i=0;i<row.length;i++)names.push(colName(i));}
-      if(n===1&&styled&&row[9]==="N° CITAS 2026"){
+      if(n===1&&styled&&row[13]==="N° CITAS 2026"){
        attendance=true;
-       const widths=[14,30,39,12,12,48,18,18,52,19,26];
+       const widths=[14,30,39,12,12,23,43,28,51,18,18,39,52,19,26];
        sheet[0]=sheet[0].replace(/<cols>.*<\/cols>/,'<cols>'+row.map((_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(widths[i]||19)+'" customWidth="1"/>').join("")+'</cols>');
       }else if(n===1&&styled)sheet[0]=sheet[0].replace('min="1" max="16384"','min="1" max="4" width="31" customWidth="1"/><col min="5" max="16384"');
-      const cells=row.map((v,i)=>attendance&&n>1&&(i===6||i===7||i>=11)&&v?dateCell(v,names[i]+n):numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'"'+(styled&&n===1?' s="1"':'')+' t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
+      const cells=row.map((v,i)=>attendance&&n>1&&(i===9||i===10||i===11||i>=15)&&v?dateCell(v,names[i]+n):numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'"'+(styled&&n===1?' s="1"':'')+' t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
       sheet.push('<row r="'+n+'">'+cells.join("")+'</row>');
     }
     sheet.push('</sheetData><autoFilter ref="A1:'+last+n+'"/></worksheet>');
