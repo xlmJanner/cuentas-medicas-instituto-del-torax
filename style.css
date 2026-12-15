@@ -124,3 +124,168 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 .pay-icon:focus-visible{outline:3px solid #1562bd;outline-offset:2px}
 #reset-user{display:grid;gap:12px}
 @media(pointer:coarse){.pay-icon{width:42px;height:42px}}
+
+/* Controles y grupos de acciones */
+#page .btn,.dialog-actions .btn,.dialog-content .btn{min-height:40px;max-width:100%;text-align:center;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+.btn>.ico{flex:none}
+#page :is(.section-heading,.page-bar,.run-row,.lookup-line),.dialog-head,.base-foot{flex-wrap:wrap;gap:10px}
+#page :is(.actions,.section-actions,.page-buttons),.dialog-actions,.dialog-content .actions,.file-actions,.task-actions,.pay-actions,.task-tools{gap:10px;align-items:center}
+.page-buttons,.task-tools,.user-actions{display:flex;flex-wrap:wrap}
+.user-actions{width:clamp(300px,33vw,440px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.user-actions .btn{height:100%;padding:8px 10px}
+.user-actions .btn:only-child{grid-column:1/-1;justify-self:start}
+.users-table td{white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.users-table td:first-child{min-width:145px}
+.users-table td:last-child{width:1%}
+#page .pay-icon,#page .task-icon,#task-alerts .task-icon{flex:none;width:38px;height:38px}
+#page .payments .pay-toolbar{gap:10px;align-items:stretch}
+.pay-toolbar h2,.pay-toolbar output{align-self:center;margin:0 auto 0 0}
+#page .task-filters{gap:10px;align-items:end}
+#page .task-filters .field,#page .form-grid>.field,#page .pay-grid>.field,.lookup-line>.field{margin:0}
+#page .form-grid,#page .pay-grid{align-items:end;row-gap:14px;margin-block:14px}
+#page .field>input,#page .field>select{min-width:0;min-height:40px}
+.task-tools{margin-block:12px}
+#task-pdf,#task-cancel{margin:0}
+#task-alerts{position:static;max-height:min(34vh,310px)}
+.task-reminder>div{min-width:0}
+.task-reminder .task-actions{flex:none}
+#page .form-card>.btn,#page .work-fold>.btn{margin-block:5px;margin-inline-end:8px}
+#page .workspace-tabs{gap:8px;flex-wrap:wrap}
+#page .workspace-tabs :is(a,button){min-height:40px;white-space:normal}
+.topbar .exit-link{min-height:40px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.topbar [hidden]{display:none!important}
+.breadcrumb{min-width:0;flex:1}
+.breadcrumb strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.breadcrumb>span{white-space:nowrap}
+#page .page-buttons .btn{margin:0}
+#page .btn[hidden],#page [hidden].actions{display:none!important}
+@media(max-width:760px),(pointer:coarse){
+ #page .btn,.dialog-actions .btn,.dialog-content .btn,.topbar .exit-link,.topbar #menu,#page .pay-icon,#page .task-icon,#task-alerts .task-icon,.file-actions .icon-btn,.dialog-head .icon-btn,#page .workspace-tabs :is(button,a){min-height:44px;min-width:44px}
+ #page .field :is(input.input,select),.dialog-content .input{min-height:44px;min-width:0}
+ .topbar .exit-link{padding:6px 8px}
+ .task-actions,.pay-actions,.file-actions{gap:10px}
+ .task-reminder{flex-wrap:wrap}
+ .task-reminder>div{flex:1 1 140px}
+ .task-reminder .task-actions{margin-left:auto}
+}
+@media(max-width:760px){
+ .topbar{gap:6px;padding:6px 10px}
+ .breadcrumb>span,.breadcrumb>.ico{display:none}
+ .topbar>.btn{flex-basis:100%;margin:0}
+ .form-grid,.payments .pay-grid{grid-template-columns:1fr}
+ .section-heading>div,.section-heading>h2,.run-row .key-hint,.lookup-line .field{flex-basis:100%;max-width:100%}
+ #page .run-row .btn{white-space:normal;width:100%}
+ #page :is(.section-actions,.actions,.page-buttons),.dialog-actions,.dialog-content .actions{width:100%;align-items:stretch}
+ :is(.section-actions,.actions,.page-buttons,.dialog-actions,.task-tools,.lookup-line)>.btn{flex:1 1 120px}
+ #page .page-buttons>.btn{flex-basis:100px}
+ #page .page-bar>span{width:100%;text-align:center}
+ .task-filters>.field{flex:1 1 100%}
+ .task-filters>.btn{flex:1 1 100px}
+ .payments .pay-toolbar :is(h2,output){flex:0 0 100%;margin:0}
+ .payments .pay-toolbar>.btn{flex:1 1 120px;margin:0}
+ .payments .pay-toolbar #pay-save,.payments .pay-toolbar #pay-load{flex-basis:100%}
+ .topbar #mi-cuenta{margin-left:auto}
+ #page .workspace-tabs :is(a,button){flex:1 1 112px;justify-content:center;text-align:center}
+ #page .form-card>.btn,#page .work-fold>.btn{width:100%;margin-inline-end:0}
+ #page .form-card .task-filters{margin-bottom:14px}
+ #page .home-shortcuts{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+}
+@media(max-width:520px){
+ .topbar .breadcrumb{display:none}
+ .topbar #menu{margin-right:auto}
+ #task-alerts{width:calc(100% - 26px);margin:10px 13px 0}
+ #page .payments .pay-toolbar,.task-tools,#page .task-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .payments .pay-toolbar :is(h2,output,#pay-save,#pay-load),.task-filters .field,.pay-toolbar>.btn:only-of-type,.task-tools>.btn:only-of-type{grid-column:1/-1}
+ #page .payments .pay-toolbar .btn,#page .task-tools .btn,#page .task-filters .btn,.user-actions .btn{padding:8px 6px;font-size:.8rem}
+ #page .payments .pay-toolbar #pay-load{order:0}
+ .dialog-content .form-grid{grid-template-columns:1fr}
+ .dialog-actions>.btn,.dialog-content .actions>.btn{flex-basis:100%}
+}
+
+@media(max-width:1220px){
+ #pay-list .tbl-wrap{overflow:visible}
+ #pay-list .tbl,#pay-list .tbl tbody{display:block;width:100%;min-width:0}
+ #pay-list .tbl thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #pay-list .tbl tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+ #pay-list .tbl tr{display:flex;flex-direction:column;min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:8px 13px}
+ #pay-list .tbl td:nth-child(n){display:block;white-space:normal;width:100%;min-width:0;max-width:none;text-align:left;overflow-wrap:anywhere;padding:9px 0;border:0}
+ #pay-list .tbl td:nth-child(-n+11){display:grid;grid-template-columns:38% minmax(0,1fr);column-gap:10px;align-items:center;border-bottom:1px solid #edf1f6}
+ #pay-list .tbl td::before{font-size:.76rem;font-weight:600;color:var(--muted);text-align:left}
+ #pay-list .tbl td:nth-child(1)::before{content:"Fecha factura"}
+ #pay-list .tbl td:nth-child(2)::before{content:"Factura"}
+ #pay-list .tbl td:nth-child(3)::before{content:"Descripción"}
+ #pay-list .tbl td:nth-child(4)::before{content:"Valor total"}
+ #pay-list .tbl td:nth-child(5)::before{content:"Anticipos / copagos"}
+ #pay-list .tbl td:nth-child(6)::before{content:"Retención 2 %"}
+ #pay-list .tbl td:nth-child(7)::before{content:"Energía"}
+ #pay-list .tbl td:nth-child(8)::before{content:"Glosa"}
+ #pay-list .tbl td:nth-child(9)::before{content:"Valor a pagar"}
+ #pay-list .tbl td:nth-child(10)::before{content:"Fecha de pago"}
+ #pay-list .tbl td:nth-child(11)::before{content:"Usuario"}
+ #pay-list .tbl td:nth-child(12){margin-top:auto;padding:12px 0 4px}
+ #pay-list .tbl td:last-child{border:0}
+ #pay-list .tbl td :is(small,strong){grid-column:2}
+ #pay-list .tbl td :is(.pay-status,.task-badge){justify-self:start}
+ #pay-list .tbl :is(.pay-actions,.task-actions){display:flex;justify-content:flex-end;flex-wrap:wrap}
+}
+
+@media(max-width:1020px){
+ #task-rows .tbl-wrap{overflow:visible}
+ #task-rows .tbl,#task-rows .tbl tbody{display:block;width:100%;min-width:0}
+ #task-rows .tbl thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #task-rows .tbl tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+ #task-rows .tbl tr{display:flex;flex-direction:column;min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:8px 13px}
+ #task-rows .tbl td:nth-child(n){display:block;white-space:normal;width:100%;min-width:0;max-width:none;text-align:left;overflow-wrap:anywhere;padding:9px 0;border:0}
+ #task-rows .tbl td:nth-child(-n+5){display:grid;grid-template-columns:38% minmax(0,1fr);column-gap:10px;align-items:center;border-bottom:1px solid #edf1f6}
+ #task-rows .tbl td::before{font-size:.76rem;font-weight:600;color:var(--muted);text-align:left}
+ #task-rows .tbl td:nth-child(1)::before{content:"Tarea"}
+ #task-rows .tbl td:nth-child(2)::before{content:"Responsable"}
+ #task-rows .tbl td:nth-child(3)::before{content:"Fecha"}
+ #task-rows .tbl td:nth-child(4)::before{content:"Prioridad"}
+ #task-rows .tbl td:nth-child(5)::before{content:"Estado"}
+ #task-rows .tbl td:nth-child(6){margin-top:auto;padding:12px 0 4px}
+ #task-rows .tbl td:last-child{border:0}
+ #task-rows .tbl td :is(small,strong){grid-column:2}
+ #task-rows .tbl td :is(.pay-status,.task-badge){justify-self:start}
+ #task-rows .tbl :is(.pay-actions,.task-actions){display:flex;justify-content:flex-end;flex-wrap:wrap}
+}
+
+@media(max-width:1020px){
+ #user-list .tbl-wrap{overflow:visible}
+ #user-list .tbl,#user-list .tbl tbody{display:block;width:100%;min-width:0}
+ #user-list .tbl thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #user-list .tbl tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+ #user-list .tbl tr{display:flex;flex-direction:column;min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:8px 13px}
+ #user-list .tbl td:nth-child(n){display:block;white-space:normal;width:100%;min-width:0;max-width:none;text-align:left;overflow-wrap:anywhere;padding:9px 0;border:0}
+ #user-list .tbl td:nth-child(-n+3){display:grid;grid-template-columns:38% minmax(0,1fr);column-gap:10px;align-items:center;border-bottom:1px solid #edf1f6}
+ #user-list .tbl td::before{font-size:.76rem;font-weight:600;color:var(--muted);text-align:left}
+ #user-list .tbl td:nth-child(1)::before{content:"Usuario"}
+ #user-list .tbl td:nth-child(2)::before{content:"Nivel"}
+ #user-list .tbl td:nth-child(3)::before{content:"Estado"}
+ #user-list .tbl td:nth-child(4){margin-top:auto;padding:12px 0 4px}
+ #user-list .tbl td:last-child{border:0}
+ #user-list .tbl td :is(small,strong){grid-column:2}
+ #user-list .tbl td :is(.pay-status,.task-badge){justify-self:start}
+ #user-list .tbl :is(.pay-actions,.task-actions){display:flex;justify-content:flex-end;flex-wrap:wrap}
+}
+
+@media(max-width:1020px){
+ #user-list{background:transparent;border:0}
+ .user-actions{width:100%}
+ #user-list .user-actions .btn{font-size:.8rem;overflow-wrap:normal;padding-inline:6px}
+ #user-list .user-actions .btn:only-child{justify-self:stretch}
+ #task-rows .tbl td:first-child .weekly{margin-top:4px}
+}
+@media(max-width:390px){.user-actions{grid-template-columns:1fr}}
+
+@media(max-width:520px){
+ #task-form .task-tools:has(#task-cancel[hidden])>.primary{grid-column:1/-1}
+ #pay-list .tbl .pay-status,#task-rows .tbl .task-badge{max-width:100%;white-space:normal;text-align:center}
+}
+#page :is(.task-filters,.task-tools,.pay-toolbar)>.btn{align-self:stretch}
+#page .task-filters>.btn{align-self:end}
+#page :is(.form-grid,.pay-grid,.task-filters)>.field{min-width:0}
+#page .view-tabs{gap:9px}
+@media(max-width:760px),(pointer:coarse){
+ #page .view-tab,#page .icon-btn,#page .base-act{min-width:44px;min-height:44px}
+}
