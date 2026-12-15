@@ -134,7 +134,7 @@ const Asistencia=(()=>{
    '<p class="body-copy">Carga las tres bases. La hoja, los encabezados y las columnas se detectan automáticamente. Los datos se procesan en este navegador.</p>'+
    '<div class="att-grid">'+sources.map((label,i)=>'<section><h3>'+ (i+1)+' · '+label+'</h3><input type="file" aria-label="Base de '+label+'" id="att-file'+i+'" accept=".xlsx,.csv,.tsv,.txt"><div id="att-slot'+i+'"></div></section>').join("")+'</div>'+
    '<p class="note">Cada fila de Atenciones cuenta como una cita. Fecha Emision Autorizacion ID determina las fechas, el conteo de 2026 y la última prestación.</p><label class="checkrow"><input id="att-expand" type="checkbox"> Agregar columnas para la tercera cita y las siguientes</label>'+
-   '<div class="actions"><button class="btn primary" id="att-run" disabled>'+(Portal.canExport?"Cruzar y descargar Excel":"Cruzar bases")+'</button></div><div id="att-msg" role="status"></div><div id="att-result"></div></section>';
+   '<div class="actions"><button class="btn primary" id="att-run" disabled>Cruzar</button></div><div id="att-msg" role="status"></div><div id="att-result"></div></section>';
   function invalidate(){
    revision++;q("result").replaceChildren();q("msg").textContent="";
    q("run").disabled=slots.some(s=>!s.base||s.doc<0)||!(slots[2].auth>=0);
@@ -218,7 +218,7 @@ const Asistencia=(()=>{
     Workspace.record("Cruce",data.total);
     const {rows,counts,invalid,missing,extra,repeated}=data;
     q("msg").textContent=[...slots.slice(0,2).map((s,i)=>s.risk<0?"Falta seleccionar la columna de riesgo en "+sources[i]+".":""),data.unmarked&&data.unmarked+" pacientes sin clasificación de riesgo.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",missing&&missing+" filas sin identificación completa excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
-    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel · 2 hojas</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
+    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
     let tab=rows[0].length>1?0:1,page=0;
     function draw(){
      const list=rows[tab],pages=Math.max(1,Math.ceil((list.length-1)/25));
@@ -235,7 +235,6 @@ const Asistencia=(()=>{
      try{download(titles.map((title,i)=>[title,rows[i]]),"Asistencia-hipertension-diabetes");Workspace.record("Exportación",data.total);}
      catch(err){q("msg").textContent=err.message;}
     };
-    if(q("save"))await q("save").onclick();
    }catch(err){if(rev===revision)q("msg").textContent=err.message;}
    finally{if(rev===revision){button.disabled=false;if(q("msg").textContent==="Cruzando registros…")q("msg").textContent="";}}
   };
