@@ -58,7 +58,7 @@ const Productivity=(()=>{
   const [label,path]=icons[op];
   return '<button type="button" class="task-icon" data-task="'+esc(t.id)+'" data-done="'+op+'" aria-label="'+label+'" title="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></button>';
  }
- const actions=(t,alert=false)=>'<span class="task-actions">'+icon(t,t.done?"0":"1")+(!t.done?icon(t,"edit"):"")+(!alert&&recurring(t)&&!t.done?icon(t,"stop"):"")+(!alert?icon(t,"delete"):"")+'</span>';
+ const actions=(t,alert=false)=>'<span class="task-actions">'+icon(t,t.done?"0":"1")+icon(t,"edit")+(!alert&&recurring(t)&&!t.done?icon(t,"stop"):"")+(!alert?icon(t,"delete"):"")+'</span>';
  const badge=t=>'<span class="task-badge '+(t.done?"finished":due(t)?"urgent":"future")+'">'+state(t)+'</span>';
  const taskLabel=t=>esc(cleanTitle(t))+(recurring(t)?'<small class="weekly">↻ '+cycle(t)+'</small>':"");
  const serialize=fn=>navigator.locks?navigator.locks.request("torax-pendientes",fn):fn();
@@ -96,7 +96,7 @@ const Productivity=(()=>{
   try{
    const result=await Registro.request("/api/pendientes");
    if(request!==version)return;
-   cache=result.tasks.sort((a,b)=>Number(a.done)-Number(b.done)||a.due.localeCompare(b.due)||priority[a.priority]-priority[b.priority]);
+   cache=result.tasks.filter(t=>t.canEdit===true).sort((a,b)=>Number(a.done)-Number(b.done)||a.due.localeCompare(b.due)||priority[a.priority]-priority[b.priority]);
    offline=false;
   }catch{
    if(request!==version)return;
@@ -132,7 +132,7 @@ const Productivity=(()=>{
   finally{button.disabled=false;}
  }
  function mountTasks(){
-  if(!Portal.canCross||!document.querySelector("#main")||alerts)return;
+  if(!document.querySelector("#main")||alerts)return;
   alerts=document.createElement("aside");
   alerts.id="task-alerts";
   alerts.hidden=true;
@@ -157,8 +157,8 @@ const Productivity=(()=>{
   tick();
  }
  async function tasks(root,notifications=false){
-  root.innerHTML=panel(notifications?"Mis notificaciones":"Pendientes del equipo",
-   note("Consulta las tareas disponibles según tu permiso. Solo puedes modificar las que te pertenecen. Los avisos personales aparecen en la fecha elegida (hora de Colombia) hasta completar la tarea. Evita datos de pacientes.")+
+  root.innerHTML=panel(notifications?"Mis notificaciones":"Mis pendientes",
+   note("Los avisos personales aparecen en la fecha elegida (hora de Colombia) hasta completar la tarea. Evita datos de pacientes.")+
    (notifications?"":'<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><p class="note" id="task-cycle"></p><div class="task-tools"><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></div></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>')+
    '<div class="task-tools">'+btn("task-refresh","Actualizar")+(Portal.canExport?btn("task-pdf","Exportar PDF"):"")+'</div><div id="task-rows" role="status">Cargando pendientes…</div>');
   const out=q(root,"task-rows"),day=q(root,"task-day"),filter=q(root,"task-state");
@@ -171,7 +171,7 @@ const Productivity=(()=>{
    }
    const html=(offline?"":note(Registro.status("pendientes")))+(offline?note("No se pudo sincronizar. Los datos pueden estar desactualizados."):"")+(items.length?
     '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarea</th><th>Responsable</th><th>Fecha</th><th>Prioridad</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+items.map(t=>
-     '<tr><td>'+taskLabel(t)+'</td><td>'+esc(Registro.ownerName(t,"pendientes"))+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+badge(t)+'</td><td>'+(t.canEdit===false?'Solo consulta':actions(t))+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
+     '<tr><td>'+taskLabel(t)+'</td><td>'+esc(Registro.ownerName(t,"pendientes"))+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+badge(t)+'</td><td>'+actions(t)+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
    if(out.lastContent!==html){out.innerHTML=html;out.lastContent=html;}
   };
   view={draw,out};
@@ -180,7 +180,7 @@ const Productivity=(()=>{
    const b=e.target.closest("button[data-task]");
    if(!b)return;
    if(b.dataset.done!=="edit")return mutateTask(e);
-   const t=cache.find(x=>String(x.id)===b.dataset.task&&x.canEdit!==false&&!x.done);
+   const t=cache.find(x=>String(x.id)===b.dataset.task&&x.canEdit===true);
    if(!t)return;
    if(!form){editId=t.id;location.hash='#pendientes';return;}
    editing=t;
@@ -221,7 +221,7 @@ const Productivity=(()=>{
      const current=editing;
      if(current)await Registro.request("/api/pendientes/"+encodeURIComponent(current.id),"PATCH",{...data,before:{title:current.title,due:current.due,priority:current.priority,done:current.done}});
      else await serialize(()=>addTask(data));
-     if(editing===current)reset();day.value="";filter.value="open";
+     if(editing===current)reset();day.value="";filter.value=current?.done?"done":"open";
      record("Pendiente",1);notify("Pendiente guardado.");
      await refreshTasks();
     }catch(err){notify(err.message);}finally{b.disabled=false;}
