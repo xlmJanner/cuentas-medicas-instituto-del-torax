@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {fixture,testToken} from "./fixtures.mjs";
 
-test("Pagos y pendientes conservan datos entre sesiones y comparten lectura y restringen edición",async t=>{
+test("Pagos compartidos y pendientes personales con edición y eliminación por propietario",async t=>{
  const {worker,env,db}=await fixture();
  t.after(()=>db.close());
  let token;
@@ -50,11 +50,22 @@ test("Pagos y pendientes conservan datos entre sesiones y comparten lectura y re
    if(level===5)await request("pagos",undefined,403);
    else{
      assert.deepEqual((await request("pagos")).payments,[{...updated.payment,canEdit:false}]);
-     assert.equal((await request("pendientes")).tasks[0].canEdit,false);
-     await request("pendientes/"+id,edit,409,"PATCH");
-     await request("pendientes/"+id,{done:false},404,"PATCH");
    }
+   assert.deepEqual(await request("pendientes"),{tasks:[],scope:"personal"});
+   await request("pendientes/"+id,edit,409,"PATCH");
+   await request("pendientes/"+id,{done:false},404,"PATCH");
+   await request("pendientes/"+id,undefined,404,"DELETE");
+   const own=await request("pendientes",task);
+   await request("pendientes/"+own.id,edit,200,"PATCH");
+   const mine=(await request("pendientes")).tasks;
+   assert.equal(mine.length,1);assert.equal(mine[0].title,edit.title);assert.equal(mine[0].canEdit,true);
    await request(path,updated.payment,level<=3?409:403,"PATCH");
    await request("pagos",data,level<=3?409:403);
+   await login("admin");
+   assert.deepEqual((await request("pendientes")).tasks.map(t=>t.id),[id]);
+   await request("pendientes/"+own.id,undefined,404,"DELETE");
+   await login(username);
+   await request("pendientes/"+own.id,undefined,200,"DELETE");
+   assert.deepEqual((await request("pendientes")).tasks,[]);
  }
 });

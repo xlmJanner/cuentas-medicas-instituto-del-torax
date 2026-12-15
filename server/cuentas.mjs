@@ -160,11 +160,12 @@ async function paymentsApi(req,env,me,path,m){
  return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1,ownerName:me.name||me.alias||me.username,canEdit:true}};
 }
 async function productivityApi(req,env,me,path,m){
- if(me.level>4)fail(403,"Tu nivel no permite esta operación.");
+ if(![1,2,3,4,5].includes(me.level))fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB;
  await run(db,"CREATE TABLE IF NOT EXISTS portal_tasks_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, priority TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
  if(path==="/api/pendientes"&&m==="GET"){
-  const {results}=await db.prepare("SELECT t.id,t.title,t.due,t.priority,t.done,t.created,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName,t.owner=? AS own FROM portal_tasks_v1 t LEFT JOIN portal_users u ON t.owner=u.id ORDER BY t.done,t.due,t.created DESC").bind(me.id).all();return {tasks:results.map(({own,...t})=>({...t,canEdit:!!own})),scope:"equipo"};
+  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC").bind(me.id).all();
+  return {tasks:results.map(t=>({...t,ownerName:me.name||me.alias||me.username,canEdit:true})),scope:"personal"};
  }
  if(path==="/api/pendientes"&&m==="POST"){
   const d=await body(req),title=String(d.title||"").trim(),due=String(d.due||"");

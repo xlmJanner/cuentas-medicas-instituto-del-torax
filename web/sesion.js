@@ -9,7 +9,7 @@ const Portal = (() => {
     ["Coordinación", "Todas las funciones de cuentas médicas y gestión de usuarios de los niveles 3 a 5."],
     ["Análisis", "Consulta de pacientes, cruce de bases y exportación a Excel o CSV."],
     ["Operación", "Consulta de pacientes y cruce de bases con revisión de diferencias."],
-    ["Consulta", "Carga de archivos locales y búsqueda exacta de pacientes."]
+    ["Consulta", "Carga de archivos locales, búsqueda exacta de pacientes y pendientes personales."]
   ];
   const canCross = level <= 4;
   const canExport = level <= 3;
@@ -51,7 +51,7 @@ const Portal = (() => {
 const registroScopes = Object.create(null);
 const Registro = {
   ownerName: (row, tipo) => row.ownerName || (registroScopes[tipo] !== "equipo" || row.canEdit === true ? Portal.name : "Nombre no disponible"),
-  status: tipo => registroScopes[tipo]==="equipo" ? "Registros compartidos del equipo · Edición según permisos." : "Registros de tu cuenta · El acceso compartido aún no está habilitado en el servidor.",
+  status: tipo => tipo==="pendientes" ? "Solo tú puedes ver, editar y eliminar tus pendientes." : registroScopes[tipo]==="equipo" ? "Registros compartidos del equipo · Edición según permisos." : "Registros de tu cuenta · El acceso compartido aún no está habilitado en el servidor.",
   async request(path, method = "GET", body) {
     const result = await Portal.request(path, {
       method, ...(body === undefined ? {} : {

@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261215-2";
+  const sessionKey="torax-session-v3", version="20261215-3";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -64,7 +64,7 @@ const Access=(()=>{
     }
     document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");token="";location.replace(address.href);}};
     const own=document.querySelector("#mi-cuenta");own.hidden=user.level>2;if(user.level<=2)own.onclick=profile;
-    if(Portal.canCross)Productivity.mountTasks();Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
+    Productivity.mountTasks();Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
   }
   function profile(){
     if(!me||me.level>2)return;

@@ -69,8 +69,15 @@ const ControlPagos=(()=>{
    const paid=shown.filter(p=>p.paid),pending=shown.filter(p=>!p.paid);
    const stat=(title,list,amount)=>'<div class="pay-stat">'+title+' · '+list.length+'<strong>'+money.format(list.reduce((s,p)=>s+BigInt(amount(p)),0n))+'</strong></div>';
    q("#pay-summary").innerHTML=bin?'<p class="note">Fuera de los totales y exportaciones. Restaura la factura para reutilizar su número.</p>':stat("Pagadas",paid,net)+stat("Por cobrar",pending,net)+stat("Total facturado",shown,p=>p.total);
-   const actionable=p=>write&&p.canEdit!==false;
-   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(shown.some(actionable)?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente")+'</span>':esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v))+'</td>').join("")+'<td>'+esc(Registro.ownerName(p,"pagos"))+'</td>'+(actionable(p)?'<td>'+(bin?action("restore",i,p):'<div class="pay-actions">'+action("edit",i,p)+action("remove",i,p)+'</div>' )+'</td>':"")+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
+   const actionable=p=>write&&p.canEdit===true;
+   const column=shown.every(actionable);
+   function ownerCell(p,i){
+    const owner=esc(Registro.ownerName(p,"pagos"));
+    if(!actionable(p))return '<td>'+owner+'</td>';
+    const buttons='<div class="pay-actions">'+(bin?action("restore",i,p):action("edit",i,p)+action("remove",i,p))+'</div>';
+    return column?'<td>'+owner+'</td><td>'+buttons+'</td>':'<td><div class="pay-owner">'+owner+buttons+'</div></td>';
+   }
+   q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(column?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+(j===9?'<span class="pay-status '+(p.paid?"pay-status-paid":"pay-status-pending")+'">'+esc(p.paid||"Pendiente")+'</span>':esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v))+'</td>').join("")+ownerCell(p,i)+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
    lock(busy);
   }
   function refresh(){
@@ -114,7 +121,7 @@ const ControlPagos=(()=>{
     const action=e.target.closest("[data-trash]");
     if(action){
      const p=shown[Number(action.dataset.trash)];
-     if(!p||busy||!ready||p.canEdit===false)return;
+     if(!p||busy||!ready||p.canEdit!==true)return;
      const restore=trash(p),description=restore?p.description.slice(marker.length):marker+p.description;
      if(description.length>300)return notify("Acorta la descripción a "+(300-marker.length)+" caracteres antes de mover la factura a la papelera.");
      if(!confirm((restore?"¿Restaurar la factura ":"¿Mover a la papelera la factura ")+p.invoice+" por "+money.format(net(p))+"?"+(editing?.id===p.id?" Se descartarán los cambios sin guardar.":"")))return;
@@ -131,7 +138,7 @@ const ControlPagos=(()=>{
     }
     const button=e.target.closest("[data-edit]");
     if(!button||busy||!ready)return;
-    editing=shown[button.dataset.edit];if(!editing||editing.canEdit===false){editing=null;return;}
+    editing=shown[button.dataset.edit];if(!editing||editing.canEdit!==true){editing=null;return;}
     for(const k of fields)if(k!=="net")f[k].value=editing[k];
     auto=editing.tax===tax(editing.total);preview();message("");
     q("#pay-title").textContent="Editar factura "+editing.invoice;
