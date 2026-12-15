@@ -46,11 +46,11 @@ test("PDF paginado y caracteres en español",()=>{
  assert.ok(pdf.startsWith("%PDF"));assert.ok(pdf.includes("28e129"));assert.ok(pdf.match(/\/Type \/Page /g).length>1);
 });
 
-async function payments(canExport,flags){
+async function payments(canExport,flags,canDelete=false){
  const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
  let row={...payment},approved=false;
  const nodes={},q=s=>nodes[s]??={value:"",selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
- const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit}))}};
+ const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
  const pay=Function("Portal","Registro","document","esc","notify","confirm",read("pagos")+";return ControlPagos")({canExport},reg,doc,String,()=>{},()=>approved);
  await pay.render({replaceChildren(){}});
 return q;
@@ -66,8 +66,14 @@ test("mixtas y filtro",async()=>{
  q("#pay-search").value="F-0";q("#pay-search").oninput();assert.doesNotMatch(q("#pay-list").innerHTML,/Acción|pay-icon/);
 });
 
-test("la edición delegada no muestra papelera",async()=>{
+test("sin permiso explícito de eliminación se oculta la papelera",async()=>{
  const q=await payments(true,[true]),html=q("#pay-list").innerHTML;
  assert.match(html,/data-edit="0"/);
  assert.doesNotMatch(html,/data-trash=/);
+});
+
+test("administración puede editar y enviar facturas del equipo a papelera",async()=>{
+ const q=await payments(true,[true],true);
+ assert.match(q("#pay-list").innerHTML,/data-trash="0"/);
+ assert.match(q("#pay-list").innerHTML,/data-edit="0"/);
 });

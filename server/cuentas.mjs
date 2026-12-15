@@ -128,12 +128,8 @@ function validDay(date){
 async function paymentsApi(req,env,me,path,m){
  if(me.level>(m==="GET"?4:3))fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB,collection=path==="/api/pagos";
- const canEditTeam=me.level===1;
- const inTrash=description=>description.startsWith("⟦Papelera⟧ ");
- const permissions=(own,description)=>({
-   canEdit:(!!own&&me.level<=3)||(canEditTeam&&!inTrash(description)),
-   canDelete:!!own&&me.level<=3
- });
+ const canManage=own=>me.level===1||(!!own&&me.level<=3);
+ const permissions=own=>({canEdit:canManage(own),canDelete:canManage(own)});
  await run(db,`CREATE TABLE IF NOT EXISTS portal_payments_v1 (
    id TEXT PRIMARY KEY, owner TEXT NOT NULL, invoice TEXT NOT NULL, date TEXT NOT NULL,
    description TEXT NOT NULL, total INTEGER NOT NULL, advance INTEGER NOT NULL,
@@ -142,7 +138,7 @@ async function paymentsApi(req,env,me,path,m){
  if(collection&&m==="GET"){
   const {results}=await db.prepare(`SELECT p.id, p.invoice, p.date, p.description, p.total, p.advance, p.tax, p.energy, p.dispute, p.paid, p.version, COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName, p.owner=? AS own
     FROM portal_payments_v1 p LEFT JOIN portal_users u ON p.owner=u.id ORDER BY p.date DESC, p.invoice`).bind(me.id).all();
-  return {payments:results.map(({own,...p})=>({...p,...permissions(own,p.description)})),scope:"equipo"};
+  return {payments:results.map(({own,...p})=>({...p,...permissions(own)})),scope:"equipo"};
  }
  if(m!==(collection?"POST":"PATCH"))fail(405,"Método no disponible.");
  const d=await body(req);
@@ -159,18 +155,18 @@ async function paymentsApi(req,env,me,path,m){
    const r=await run(db,"INSERT INTO portal_payments_v1 SELECT ?,?,?,?,?,?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM portal_payments_v1 WHERE invoice=?) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields,invoice);
    if(!r.meta.changes)fail(409,"Esta factura ya está registrada en el equipo.");
  }else{
-   const original=await one(db,`SELECT p.owner,p.description,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName
+   const original=await one(db,`SELECT p.owner,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName
      FROM portal_payments_v1 p LEFT JOIN portal_users u ON p.owner=u.id WHERE p.id=?`,id);
    if(!original)fail(409,"Factura no disponible. Actualiza la lista.");
    owner=original.owner;ownerName=original.ownerName;
-   if(owner!==me.id&&(!canEditTeam||inTrash(original.description)||inTrash(description)))
+   if(!canManage(owner===me.id))
      fail(403,"No tienes permiso para realizar esta acción sobre la factura.");
    const r=await run(db,`UPDATE OR IGNORE portal_payments_v1 SET invoice=?,date=?,description=?,total=?,advance=?,tax=?,energy=?,dispute=?,paid=?,version=version+1
      WHERE id=? AND owner=? AND version=? AND (invoice=? OR NOT EXISTS (SELECT 1 FROM portal_payments_v1 other WHERE other.invoice=? AND other.id<>?))`,...fields,id,owner,d.version,invoice,invoice,id);
    if(!r.meta.changes)fail(409,"Factura duplicada, modificada o no disponible. Actualiza la lista.");
  }
  await auditEvent(db,me.id,"pago",1).catch(()=>{});
- return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1,ownerName,...permissions(owner===me.id,description)}};
+ return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1,ownerName,...permissions(owner===me.id)}};
 }
 async function productivityApi(req,env,me,path,m){
  if(![1,2,3,4,5].includes(me.level))fail(403,"Tu nivel no permite esta operación.");

@@ -5,7 +5,7 @@ const Portal = (() => {
   const name = document.querySelector("#usuario-menu")?.textContent.trim() || username;
   const levels = [
     null,
-    ["Administración", "Gestiona los niveles 1 a 5 y edita facturas de todo el equipo. Solo quien registró una factura puede eliminarla o restaurarla."],
+    ["Administración", "Gestiona los niveles 1 a 5. Puede editar, enviar a la papelera y restaurar facturas de todo el equipo."],
     ["Coordinación", "Gestiona usuarios de los niveles 3 a 5 y modifica únicamente sus propias facturas."],
     ["Análisis", "Consulta de pacientes, cruce de bases y exportación a Excel o CSV. Puede modificar sus propias facturas."],
     ["Operación", "Consulta de pacientes y cruce de bases con revisión de diferencias. Solo lectura en Control de pagos."],
