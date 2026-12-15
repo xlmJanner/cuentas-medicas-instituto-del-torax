@@ -131,12 +131,19 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 #page :is(.section-heading,.page-bar,.run-row,.lookup-line),.dialog-head,.base-foot{flex-wrap:wrap;gap:10px}
 #page :is(.actions,.section-actions,.page-buttons),.dialog-actions,.dialog-content .actions,.file-actions,.task-actions,.pay-actions,.task-tools{gap:10px;align-items:center}
 .page-buttons,.task-tools,.user-actions{display:flex;flex-wrap:wrap}
-.user-actions{width:clamp(300px,33vw,440px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.user-actions .btn{height:100%;padding:8px 10px}
-.user-actions .btn:only-child{grid-column:1/-1;justify-self:start}
+.user-actions{align-items:center;gap:10px;width:max-content;max-width:100%}
+.user-icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border:1.5px solid #78aff7;color:#125799;background:#edf6ff;border-radius:12px;padding:0;cursor:pointer}
+.user-icon svg{width:20px;height:20px;pointer-events:none}
+.user-icon:is(.save,.create){color:#066647;background:#e4faf1;border-color:#51bd91}
+.user-icon.key{color:#6a2dab;background:#f5edff;border-color:#ba8cf0}
+.user-icon.revoke{color:#904604;background:#fff6e3;border-color:#efa843}
+.user-icon:is(.remove,.cancel){color:#ad2036;background:#fff0f3;border-color:#f68a9a}
+.user-icon:hover:not(:disabled){filter:brightness(.94)}
+.user-icon:focus-visible{outline:3px solid #1562bd;outline-offset:2px}
+.user-icon:disabled{opacity:.55;cursor:wait}
 .users-table td{white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
 .users-table td:first-child{min-width:145px}
-.users-table td:last-child{width:1%}
+@media(min-width:1021px){.users-table td:last-child{width:238px;min-width:238px}}
 #page .pay-icon,#page .task-icon,#task-alerts .task-icon{flex:none;width:38px;height:38px}
 #page .payments .pay-toolbar{gap:10px;align-items:stretch}
 .pay-toolbar h2,.pay-toolbar output{align-self:center;margin:0 auto 0 0}
@@ -196,7 +203,7 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
  #task-alerts{width:calc(100% - 26px);margin:10px 13px 0}
  #page .payments .pay-toolbar,.task-tools,#page .task-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .payments .pay-toolbar :is(h2,output,#pay-save,#pay-load),.task-filters .field,.pay-toolbar>.btn:only-of-type,.task-tools>.btn:only-of-type{grid-column:1/-1}
- #page .payments .pay-toolbar .btn,#page .task-tools .btn,#page .task-filters .btn,.user-actions .btn{padding:8px 6px;font-size:.8rem}
+ #page .payments .pay-toolbar .btn,#page .task-tools .btn,#page .task-filters .btn{padding:8px 6px;font-size:.8rem}
  #page .payments .pay-toolbar #pay-load{order:0}
  .dialog-content .form-grid{grid-template-columns:1fr}
  .dialog-actions>.btn,.dialog-content .actions>.btn{flex-basis:100%}
@@ -271,12 +278,10 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 
 @media(max-width:1020px){
  #user-list{background:transparent;border:0}
- .user-actions{width:100%}
- #user-list .user-actions .btn{font-size:.8rem;overflow-wrap:normal;padding-inline:6px}
- #user-list .user-actions .btn:only-child{justify-self:stretch}
+ .user-actions{width:100%;justify-content:flex-end}
  #task-rows .tbl td:first-child .weekly{margin-top:4px}
 }
-@media(max-width:390px){.user-actions{grid-template-columns:1fr}}
+
 
 @media(max-width:520px){
  #task-form .task-tools:has(#task-cancel[hidden])>.primary{grid-column:1/-1}
