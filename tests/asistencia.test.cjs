@@ -41,21 +41,25 @@ test("fechas de Excel, ISO y día/mes/año",()=>{
 });
 function allBases(){
  const s=inputs();
- s[0]=Object.assign(base("Documento;Nombre;Teléfono;Dirección\n001;Ana;00301;Calle 1\n22;Juan;0044;Carrera 2"),{phone:2,address:3,name:1});
+ s[0]=Object.assign(base("Documento;Nombre;Teléfono;Dirección;Clasificación Riesgo Marcación - 247 Id\n001;Ana;00301;Calle 1;Medio\n22;Juan;0044;Carrera 2;Alto"),{phone:2,address:3,name:1,risk:4});
+ s[1]=Object.assign(base("Documento;Clasificación Riesgo Marcación - 247 Id\n001;Medio\n33;Bajo\n44;Alto"),{risk:1});
  s[2]=Object.assign(base("Documento;Fecha;Prestación DESC;Fecha Emision Autorizacion ID\n001;2026-09-30;Control;20260111\n001;2026-02-01;Consulta;31/01/2026\n001;2026-03-01;Consulta;31/02/2026"),{service:2,auth:3});
- s.push(Object.assign(base("Documento;Clasificación Riesgo Marcación - 247 Id\n001;Medio\n22;Alto\n22;Alto\n999;Bajo"),{risk:1}));
  return s;
 }
 test("Marcas aporta el riesgo sin sumar citas ni pacientes y la última emisión es independiente",()=>{
  const s=allBases(),r=A.combine(s);
- assert.equal(A.matchColumn(s[3].base.headers,"Clasificacion Riesgo Marcacion - 247 ID"),1);
+ assert.equal(A.matchColumn(s[1].base.headers,"Clasificacion Riesgo Marcacion - 247 ID"),1);
  assert.equal(A.matchColumn(s[2].base.headers,"Fecha Emisión Autorización ID"),3);
  assert.deepEqual(r.rows[0][1],["","001","Ana","","","00301","Calle 1","Medio","HIPERTENSIÓN - DIABETES","01/02/2026","01/03/2026","31/01/2026","Control",3,"ASISTIÓ"]);
  assert.equal(r.rows[1][1][7],"Alto");assert.equal(r.rows[1][1][11],"");assert.equal(r.badAuth,1);
- assert.equal(r.total,4);assert.equal(r.visits,3);
+ assert.equal(r.rows[1][2][7],"Bajo");assert.equal(r.total,4);assert.equal(r.visits,3);
+});
+test("la marca de diabetes completa el riesgo ausente en hipertensión",()=>{
+ const s=allBases();s[0].base.rows[0].v[4]="";
+ const r=A.combine(s);assert.equal(r.rows[0][1][7],"Medio");assert.equal(r.conflicts,0);
 });
 test("riesgos distintos se conservan en la misma fila",()=>{
- const s=allBases();s[3].base.rows.push({v:["001","Alto"]});const r=A.combine(s);
+ const s=allBases();s[1].base.rows[0].v[1]="Alto";const r=A.combine(s);
  assert.equal(r.conflicts,1);assert.equal(r.rows[0][1][7],"Medio / Alto");
 });
 test("dos hojas y compatibilidad con informes de una hoja",async()=>{

@@ -1,6 +1,6 @@
 "use strict";
 const Asistencia=(()=>{
- const sources=["Hipertensión","Diabetes","Atenciones","Marcas"];
+ const sources=["Hipertensión","Diabetes","Atenciones"];
  const riskLabel="Clasificación Riesgo Marcación - 247 Id",authLabel="Fecha Emision Autorizacion ID";
  const matchColumn=(list,label)=>list.findIndex(h=>MedEngine.headerName(h)===MedEngine.headerName(label));
  const titles=["Asistieron a cita","No asistieron a cita"];
@@ -28,9 +28,8 @@ const Asistencia=(()=>{
  function combine(slots,expand=false){
   const people=new Map(),typed=slots.every(s=>s.type>=0);
   let missing=0,extra=0,repeated=0,invalid=0,visits=0,max=2,yearTotal=0,noService=0,badAuth=0,conflicts=0,unmarked=0;
-  if(slots[3]&&!(slots[3].risk>=0))throw Error("Selecciona la columna "+riskLabel+" en Marcas.");
   slots.forEach((s,i)=>{
-   const cols=[s.doc,s.type,s.name,s.sex,s.age,s.phone,s.address,...(i===2?[s.date,s.visit,s.service,s.auth]:i===3?[s.risk]:[])].filter(c=>c>=0);
+   const cols=[s.doc,s.type,s.name,s.sex,s.age,s.phone,s.address,...(i===2?[s.date,s.visit,s.service,s.auth]:[s.risk])].filter(c=>c>=0);
    if(!(s.doc>=0)||i===2&&!(s.date>=0)||new Set(cols).size!==cols.length)throw Error("Revisa las columnas de "+sources[i]+". Elige columnas distintas para cada campo.");
    for(const {v} of s.base.rows){
     const id=norm(v[s.doc]),type=norm(cell(v,s.type));
@@ -38,14 +37,14 @@ const Asistencia=(()=>{
     const key=typed?JSON.stringify([type,id]):id;
     let p=people.get(key);
     if(!p){
-     if(i>=2){if(i===2)extra++;continue;}
+     if(i===2){extra++;continue;}
      p={type,id,mask:0,dates:[],ids:new Map(),latest:"",service:"",auth:"",risks:new Set()};people.set(key,p);
     }
     if(!typed&&type&&p.type&&type!==p.type)throw Error("Hay un número con distintos tipos de identificación. Selecciona el tipo de documento en todas las bases cargadas para evitar mezclar pacientes.");
     p.type||=type;
     for(const field of ["name","sex","age","phone","address"])p[field]||=cell(v,s[field]);
-    if(i<2){p.mask|=1<<i;continue;}
-    if(i===3){
+    if(i<2){
+     p.mask|=1<<i;
      const risk=cell(v,s.risk);
      if(risk)p.risks.add(risk);
      continue;
@@ -93,14 +92,14 @@ const Asistencia=(()=>{
   const slots=sources.map(()=>({})),q=id=>root.querySelector("#att-"+id);
   let revision=0;
   root.innerHTML='<section class="section panel form-card att"><div class="section-heading"><h2>Asistencia a citas</h2><div class="actions">'+(Portal.canExport?'<button class="btn" id="att-blank">Descargar plantilla vacía</button>':'')+'<button class="btn" id="att-clear">Limpiar</button></div></div>'+
-   '<p class="body-copy">Carga cuatro archivos o selecciona el mismo libro en cada casilla y elige la hoja correspondiente. Los datos se procesan en este navegador.</p>'+
+   '<p class="body-copy">Carga tres archivos o selecciona el mismo libro en cada casilla y elige la hoja correspondiente. Los datos se procesan en este navegador.</p>'+
    '<div class="att-grid">'+sources.map((label,i)=>'<section><h3>'+ (i+1)+' · '+label+'</h3><input type="file" aria-label="Base de '+label+'" id="att-file'+i+'" accept=".xlsx,.csv,.tsv,.txt"><div id="att-slot'+i+'"></div></section>').join("")+'</div>'+
    '<p class="note">Se cruza por número y, si está seleccionado en todas las bases cargadas, también por tipo de documento. Cada fila de Atenciones cuenta como una cita, incluso el mismo día. Para agrupar filas de una cita, elige su ID. Las filas sin ID de cita se cuentan por separado.</p>'+
-   '<p class="body-copy">Marcas aporta el riesgo. La última autorización corresponde a la fecha de emisión más reciente en Atenciones. Las dos primeras fechas y la última prestación se toman de todo el archivo de Atenciones. El conteo incluye solo citas de 2026. Si hay empate en fecha y hora se toma la última descripción disponible.</p><label class="checkrow"><input id="att-expand" type="checkbox"> Agregar columnas para la tercera cita y las siguientes</label>'+
+   '<p class="body-copy">El riesgo se toma de las marcas de Hipertensión y Diabetes. La última autorización corresponde a la fecha de emisión más reciente en Atenciones. Las dos primeras fechas y la última prestación se toman de todo el archivo de Atenciones. El conteo incluye solo citas de 2026. Si hay empate en fecha y hora se toma la última descripción disponible.</p><label class="checkrow"><input id="att-expand" type="checkbox"> Agregar columnas para la tercera cita y las siguientes</label>'+
    '<div class="actions"><button class="btn primary" id="att-run" disabled>Cruzar bases</button></div><div id="att-msg" role="status"></div><div id="att-result"></div></section>';
   function invalidate(){
    revision++;q("result").replaceChildren();q("msg").textContent="";
-   q("run").disabled=slots.some((s,i)=>(i<3||s.file)&&(!s.base||s.doc<0))||!(slots[2].date>=0);
+   q("run").disabled=slots.some(s=>!s.base||s.doc<0)||!(slots[2].date>=0);
   }
   q("expand").onchange=invalidate;
   q("clear").onclick=()=>render(root);
@@ -111,7 +110,7 @@ const Asistencia=(()=>{
   }
   if(q("blank"))q("blank").onclick=async()=>{
    if(await Portal.authorize("exportacion")&&root.isConnected)
-    download(sources.map((name,i)=>[name,[i===2?["TIPO ID","NÚMERO IDENTIFICACIÓN","FECHA CITA","Prestación DESC",authLabel,"ID cita"]:i===3?["TIPO ID","NÚMERO IDENTIFICACIÓN",riskLabel]:headers.slice(0,7)]]),"Plantilla-hipertension-diabetes");
+    download(sources.map((name,i)=>[name,[i===2?["TIPO ID","NÚMERO IDENTIFICACIÓN","FECHA CITA","Prestación DESC",authLabel,"ID cita"]:[...headers.slice(0,7),riskLabel]]]),"Plantilla-hipertension-diabetes");
   };
   function select(box,label,values,selected,change){
    const field=document.createElement("label");field.className="field";field.textContent=label;
@@ -150,7 +149,7 @@ const Asistencia=(()=>{
     column("age","Edad",find("",/^(edad|edada[nñ]os|edadenanos|edadpaciente|edadafiliado)$/),"Sin edad");
     column("phone","Teléfono",find("",/^(telefono|telefonoafiliado|telefonopaciente|telefonoresidencia|celular|telefonocelular|movil|telefono1|numerotelefono|telefonocontacto)$/),"Sin teléfono");
     column("address","Dirección",find("",/^(direccion|direccionafiliado|direccionpaciente|direccionresidencia|direccionderesidencia|domicilio)$/),"Sin dirección");
-    if(i===3)column("risk",riskLabel,matchColumn(base.headers,riskLabel));
+    if(i<2)column("risk",riskLabel,matchColumn(base.headers,riskLabel));
     if(i===2){
      column("auth",authLabel,matchColumn(base.headers,authLabel),"Sin fecha de autorización");
      column("date","Fecha de atención",find("#5",/^(fechacita|fechadecita|fechaingreso|fechaconsulta|fechaprestacion|fechadeprestacion)$/));
@@ -180,10 +179,10 @@ const Asistencia=(()=>{
    try{
     if(!await Portal.authorize("cruce")||rev!==revision||!button.isConnected)return;
     if(slots.some(s=>s.base&&!s.base.rows.length)&&!confirm("Hay hojas sin registros. ¿Deseas continuar con las bases vacías seleccionadas?"))return;
-    const data=combine(slots.filter(s=>s.base),q("expand").checked);
+    const data=combine(slots,q("expand").checked);
     Workspace.record("Cruce",data.total);
     const {rows,counts,invalid,missing,extra,repeated}=data;
-    q("msg").textContent=[!slots[3].base?"Sin base de Marcas. La clasificación de riesgo queda vacía.":data.unmarked&&data.unmarked+" pacientes sin riesgo en Marcas.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",slots[2].auth<0&&"No seleccionaste Fecha Emision Autorizacion ID.",data.badAuth&&data.badAuth+" fechas de emisión inválidas omitidas.",missing&&missing+" filas sin identificación completa excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
+    q("msg").textContent=[...slots.slice(0,2).map((s,i)=>s.risk<0?"Falta seleccionar la columna de riesgo en "+sources[i]+".":""),data.unmarked&&data.unmarked+" pacientes sin clasificación de riesgo.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",slots[2].auth<0&&"No seleccionaste Fecha Emision Autorizacion ID.",data.badAuth&&data.badAuth+" fechas de emisión inválidas omitidas.",missing&&missing+" filas sin identificación completa excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
     q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel · 2 hojas</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
     let tab=rows[0].length>1?0:1,page=0;
     function draw(){
