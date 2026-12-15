@@ -34,7 +34,7 @@ test("el tipo distinto o vacío no excluye un número coincidente",()=>{
  const s=inputs();s.forEach((x,i)=>{x.type=3;x.base.rows.forEach(r=>r.v[3]=["CC","TI",""][i]);});
  const r=A.combine(s);assert.equal(r.total,4);assert.equal(r.counts[3],1);
  assert.equal(r.diabetesAttended,2);assert.equal(r.hypertensionAttended,1);
- assert.equal(r.typeDifferences,1);assert.equal(r.rows[0][1][0],"CC");
+ assert.doesNotMatch(A.render.toString(),/tipos? distintos?/i);assert.equal(r.rows[0][1][0],"CC");
 });
 test("33 documentos únicos de diabetes con repeticiones, formato de Excel y doble diagnóstico",()=>{
  const s=inputs();
