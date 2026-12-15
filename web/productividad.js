@@ -24,6 +24,7 @@ const Productivity=(()=>{
  }
  const clock=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"});
  const today=()=>clock.format(new Date());
+ const todayOnly=(t,date)=>t.canEdit===true&&!t.done&&t.due===date;
  const due=t=>!t.done&&t.due<=today();
  const state=t=>t.done?"Completada":t.due<today()?"Vencida":t.due===today()?"Para hoy":"Pendiente"; 
  const weekTag="↻ Semanal · ";
@@ -77,9 +78,9 @@ const Productivity=(()=>{
  const priority={Alta:0,Media:1,Baja:2};
  let editId=null,cache=[],version=0,alerts,view,offline=false;
  function paintTasks(){
-  const active=cache.filter(t=>t.canEdit!==false&&due(t));
+  const date=today(),active=cache.filter(t=>todayOnly(t,date));
   if(alerts){
-   const html=active.length?'<strong>Recordatorios · '+active.length+'</strong>'+active.map(t=>
+   const html=active.length?'<strong>Recordatorios de hoy · '+active.length+'</strong>'+active.map(t=>
     '<div class="task-reminder"><div><small>'+state(t)+' · '+esc(t.due)+' · '+esc(t.priority)+'</small><b>'+taskLabel(t)+'</b></div>'+actions(t,true)+'</div>').join(""):"";
    const content=html+(offline?note("No pudimos actualizar tus recordatorios. Reintentaremos en un minuto."):"");
    if(alerts.lastContent!==content){
@@ -156,14 +157,23 @@ const Productivity=(()=>{
   setInterval(tick,60000);
   tick();
  }
- async function tasks(root,notifications=false){
-  root.innerHTML=panel(notifications?"Mis notificaciones":"Mis pendientes",
-   note("Los avisos personales aparecen en la fecha elegida (hora de Colombia) hasta completar la tarea. Evita datos de pacientes.")+
-   (notifications?"":'<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><p class="note" id="task-cycle"></p><div class="task-tools"><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></div></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>')+
+ async function notifications(root){
+  root.innerHTML=panel("Notificaciones de hoy",'<p id="alerts-count" role="status">Revisando avisos…</p>'+note("Los avisos aparecen arriba mientras tienes el portal abierto, solo el día del recordatorio en Colombia. Las tareas vencidas siguen en Pendientes.")+'<div class="actions"><a href="#pendientes" class="btn primary">Ir a Pendientes</a></div>');
+  const out=q(root,"alerts-count");
+  view={out,draw(){
+   const date=today(),n=cache.filter(t=>todayOnly(t,date)).length;
+   out.textContent=offline?"No se pudieron actualizar los avisos.":n===0?"No tienes avisos para hoy.":n===1?"Tienes un aviso para hoy.":"Tienes "+n+" avisos para hoy.";
+  }};
+  await refreshTasks();
+ }
+ async function tasks(root){
+  root.innerHTML=panel("Mis pendientes",
+   note("Los avisos se muestran solo el día elegido (hora de Colombia). Las tareas vencidas permanecen en esta lista. Evita datos de pacientes.")+
+   '<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><p class="note" id="task-cycle"></p><div class="task-tools"><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></div></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>'+
    '<div class="task-tools">'+btn("task-refresh","Actualizar")+(Portal.canExport?btn("task-pdf","Exportar PDF"):"")+'</div><div id="task-rows" role="status">Cargando pendientes…</div>');
   const out=q(root,"task-rows"),day=q(root,"task-day"),filter=q(root,"task-state");
   const draw=()=>{
-   const items=cache.filter(t=>notifications?(t.canEdit!==false&&due(t)):(!day.value||day.value===t.due)&&(filter.value==="all"||(filter.value==="due"?due(t):Boolean(t.done)===(filter.value==="done"))));
+   const items=cache.filter(t=>(!day.value||day.value===t.due)&&(filter.value==="all"||(filter.value==="due"?due(t):Boolean(t.done)===(filter.value==="done"))));
    const pdf=q(root,"task-pdf");
    if(pdf){
     pdf.disabled=offline||!items.length;
@@ -231,39 +241,5 @@ const Productivity=(()=>{
   await refreshTasks();
   if(editId&&form&&root.isConnected){const b=[...out.querySelectorAll('[data-done="edit"]')].find(x=>x.dataset.task===editId);editId=null;b?.click();}
  }
- function workflow(root){
-  const available=bases.filter(b=>b&&!b.demo);
-  root.innerHTML=panel("Automatización de limpieza",note("Trabaja sobre una copia de una base real previamente cargada. No modifica el original.")+(available.length?'<div class="form-grid"><label class="field">Base<select id="flow-base" class="input">'+options(available.map((b,i)=>[i,b.name]),0)+'</select></label><label class="field">Columna de identificación<select id="flow-col" class="input"></select></label></div>'+('<label class="checkrow"><input type="checkbox" id="flow-trim" checked>Limpiar espacios y filas vacías</label><label class="checkrow"><input type="checkbox" id="flow-doc" checked>Normalizar documento (sin quitar ceros iniciales)</label><label class="checkrow"><input type="checkbox" id="flow-dedup">Retirar duplicados de la identificación elegida</label>')+btn("flow-run","Ejecutar")+'<div id="flow-result"></div>':note("Carga primero una base en Bases cargadas.")+'<a href="#bases" class="btn">Ir a bases cargadas</a>'));
-  if(!available.length)return;
-  const choose=()=>{const b=available[+q(root,"flow-base").value];q(root,"flow-col").innerHTML=options(b.headers.map((h,i)=>[i,h]),0);};q(root,"flow-base").onchange=choose;choose();
-  q(root,"flow-run").onclick=async()=>{if(!await Portal.authorize("cruce")||!root.isConnected)return;
-   const b=available[+q(root,"flow-base").value],c=+q(root,"flow-col").value;let headers=[...b.headers],rows=b.rows.map(r=>headers.map((_,i)=>String(r.v[i]??"")));
-
-   {if(q(root,"flow-trim").checked)rows=rows.map(r=>r.map(v=>v.trim().replace(/\s+/g," "))).filter(r=>r.some(Boolean));if(q(root,"flow-doc").checked)rows=rows.map(r=>{r[c]=r[c].trim().replace(/[\s.-]/g,"");return r;});if(q(root,"flow-dedup").checked){const seen=new Set();rows=rows.filter(r=>{const k=r[c];if(!k)return true;if(seen.has(k))return false;seen.add(k);return true;});}}
-   record("Automatización",rows.length);const out=q(root,"flow-result");out.innerHTML=note(b.rows.length+" filas de entrada · "+rows.length+" de salida")+table(headers,rows.slice(0,30))+(Portal.canExport?btn("flow-export","Exportar Excel"):"");const exp=q(out,"flow-export");if(exp)exp.onclick=async()=>{if(!await Portal.authorize("exportacion")||!root.isConnected)return;try{const url=URL.createObjectURL(F.xlsxReport([headers,...rows])),a=document.createElement("a");a.href=url;a.download="limpieza"+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);record("Exportación",rows.length);}catch(e){notify(e.message);}};
-  };
- }
- 
-
- 
- async function batchLookup(root){
-  const section=document.createElement("section");section.className="section panel form-card";root.append(section);
-  section.innerHTML='<h2>Consulta por lotes en archivos guardados</h2>'+note("Busca hasta 100 valores exactos, uno por línea, en hasta ocho archivos privados seleccionados. No altera las bases activas. La hoja y la fila de encabezados se aplican a todos los archivos.")+'<div id="bl-files" role="status">Consultando archivo privado…</div>';
-  const filesEl=q(section,"bl-files");
-  if(!Archive.enabled){filesEl.textContent="El almacenamiento privado aún no está habilitado.";return;}
-  let items;try{items=await Archive.list();if(!section.isConnected)return;}catch(e){filesEl.textContent=e.message;return;}
-  filesEl.innerHTML='<label class="field">Archivos privados (selección múltiple)<select class="input" id="bl-select" multiple size="5">'+options(items.map((x,i)=>[i,x.name]),"")+'</select></label><label class="field">Documentos o valores, uno por línea<textarea class="input" id="bl-values" rows="4" maxlength="5000"></textarea></label><div class="form-grid"><label class="field">Encabezado de identificación (vacío: detectar documento)<input class="input" id="bl-column" maxlength="100"></label><label class="field">Número de hoja<input class="input" type="number" min="1" max="100" id="bl-sheet" value="1"></label><label class="field">Fila de encabezados<input class="input" type="number" min="1" max="1000" id="bl-header" value="1"></label></div>'+btn("bl-run","Buscar")+'<div id="bl-result" role="status"></div>';
-  q(section,"bl-run").onclick=async()=>{const b=q(section,"bl-run"),out=q(section,"bl-result");b.disabled=true;out.replaceChildren();
-   try{if(!await Portal.authorize("consulta")||!section.isConnected)return;const selected=[...q(section,"bl-select").selectedOptions].map(o=>items[+o.value]);const values=new Set(q(section,"bl-values").value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean));const sheet=+q(section,"bl-sheet").value-1,header=+q(section,"bl-header").value,column=q(section,"bl-column").value.trim();
-    if(!selected.length||selected.length>8||!values.size||values.size>100||!Number.isInteger(sheet)||sheet<0||sheet>99||!Number.isInteger(header)||header<1||header>1000)throw Error("Selecciona 1 a 8 archivos, 1 a 100 valores y una hoja y fila válidas.");
-    let total=0;for(const item of selected){if(!section.isConnected)return;const box=document.createElement("div");box.className="section";box.textContent="Revisando "+item.name+"…";out.append(box);
-     try{const file=await Archive.get(item),book=await F.openFile(file);if(sheet>=book.sheets.length)throw Error("La hoja seleccionada no existe.");const base=E.makeBase(await book.sheet(sheet),item.name,header,book.sheets[sheet]);const candidates=base.headers.map((h,i)=>({h,i})).filter(x=>column?E.fold(x.h)===E.fold(column):E.family(x.h)==="#0");if(candidates.length!==1)throw Error("No se encontró una columna de identificación única. Indica su encabezado exacto.");const idx=candidates[0].i;let n=0;const found=[];for(const row of base.rows){if(values.has(String(row.v[idx]??"").trim())){n++;if(found.length<2000)found.push(row);}}total+=n;
-      box.innerHTML='<h3>'+esc(item.name)+'</h3>'+note(n+" registros encontrados · columna "+candidates[0].h+(n>2000?" · resultados limitados a 2.000 filas":""))+(found.length?table(["Fila",...base.headers],found.slice(0,20).map(row=>[row.n,...row.v])):"")+(Portal.canExport&&found.length?'<button type="button" class="btn">Exportar '+found.length+' filas</button>':"");
-      const exp=box.querySelector("button");if(exp)exp.onclick=async()=>{if(!await Portal.authorize("exportacion")||!section.isConnected)return;try{const url=URL.createObjectURL(F.xlsxReport([base.headers,...found.map(row=>row.v)])),a=document.createElement("a");a.href=url;a.download="Consulta_lotes.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);record("Exportación",found.length);}catch(e){notify(e.message);}};
-     }catch(e){box.textContent=item.name+": "+e.message;}
-    }record("Consulta por lotes",total);
-   }catch(e){out.textContent=e.message;}finally{b.disabled=false;}};
- }
-
- return {mountTasks,record,history,tasks,workflow,batchLookup};
+ return {mountTasks,record,history,tasks,notifications};
 })();

@@ -77,3 +77,18 @@ test("administración puede editar y enviar facturas del equipo a papelera",asyn
  assert.match(q("#pay-list").innerHTML,/data-trash="0"/);
  assert.match(q("#pay-list").innerHTML,/data-edit="0"/);
 });
+
+test("solo hay avisos personales el día previsto y no hay segunda lista",async()=>{
+ const date="2026-12-15",item={due:date,canEdit:true,done:false};
+ const {todayOnly}=Function(read("productividad").replace("return {mountTasks,","return {todayOnly,mountTasks,")+";return Productivity")();
+ assert.equal(todayOnly(item,date),true);
+ for(const change of [{due:"2026-12-14"},{due:"2026-12-16"},{done:true},{canEdit:false}])assert.equal(todayOnly({...item,...change},date),false);
+ const section=read("productividad").split("async function notifications(root)")[1].split("async function tasks")[0];
+ assert.doesNotMatch(section,/task-rows|task-form|<table/);
+ assert.match(section,/#pendientes/);
+});
+test("retirar accesos y conservar cruce, vista previa, duplicados y Excel",()=>{
+ const src=read("app")+read("workspace");
+ assert.doesNotMatch(src,/Consulta de pacientes|Bases cargadas|Automatizaciones|#consulta|#bases|"automatizaciones"|"consulta"|"bases"/);
+ for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes","notificaciones"])assert.ok(src.includes(name));
+});

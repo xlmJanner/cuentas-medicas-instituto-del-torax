@@ -7,14 +7,14 @@ const Portal = (() => {
     null,
     ["Administración", "Gestiona los niveles 1 a 5. Puede editar, enviar a la papelera y restaurar facturas de todo el equipo."],
     ["Coordinación", "Gestiona usuarios de los niveles 3 a 5 y modifica únicamente sus propias facturas."],
-    ["Análisis", "Consulta de pacientes, cruce de bases y exportación a Excel o CSV. Puede modificar sus propias facturas."],
-    ["Operación", "Consulta de pacientes y cruce de bases con revisión de diferencias. Solo lectura en Control de pagos."],
-    ["Consulta", "Carga de archivos locales, búsqueda exacta de pacientes y pendientes personales."]
+    ["Análisis", "Cruce de bases y exportación a Excel o CSV. Puede modificar sus propias facturas."],
+    ["Operación", "Cruce de bases con revisión de diferencias. Solo lectura en Control de pagos."],
+    ["Consulta", "Pendientes personales y avisos del día."]
   ];
   const canCross = level <= 4;
   const canExport = level <= 3;
   const canManage = level <= 2;
-  const start = canCross ? "cruce" : "consulta";
+  const start = canCross ? "cruce" : "inicio";
   async function request(path, options = {}) {
     const res = await Access.response(path,options);
     const data = await res.json().catch(() => ({}));
