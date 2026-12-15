@@ -296,3 +296,18 @@ dialog{padding:0;width:min(650px,calc(100% - 30px));max-width:850px;max-height:m
 }
 
 .pay-owner{display:grid;gap:9px;min-width:0;overflow-wrap:anywhere}.pay-owner .pay-actions{flex-wrap:wrap}
+
+.att-grid,.att-stats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));margin:18px 0}
+.att-grid>section{background:#f7fbff;border:1px solid #cde3f8;border-radius:14px;padding:16px;min-width:0}
+.att-grid h3{font-size:1rem;margin:0 0 14px;color:#104a91}
+.att-grid input[type=file]{font:inherit;font-size:.82rem;width:100%;min-width:0}
+.att-grid input::file-selector-button{color:#124e98;border:1px solid #91c0ed;background:#ebf5ff;border-radius:9px;padding:10px;min-height:44px;cursor:pointer}
+.att-grid .field{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.att-grid small{display:block;color:#456281;margin:12px 0}
+.att-stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))}
+.att-stats>div{background:#edf6ff;color:#104d90;border-radius:12px;padding:12px;font-size:.84rem}
+.att-stats strong{display:block;font-size:1.3rem;margin-top:5px}
+.att-stats>div:last-child{background:#e6f9ef;color:#096646}
+.att .btn[aria-pressed=true]{border-color:#287ece;background:#e8f4ff;color:#064383}
+#att-msg{color:#915207;margin:10px 0}
+#att-table{margin-block:15px;max-width:100%;overflow:auto}

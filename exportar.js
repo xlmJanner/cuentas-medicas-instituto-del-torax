@@ -33,21 +33,37 @@
     return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   }
   function colName(index){let name="";for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+((n-1)%26))+name;return name;}
-  function xlsxReport(rows, numeric=false) {
+  function xlsxReport(rows,numeric=false){return xlsxSheets([["Conciliación",rows]],numeric);}
+  function xlsxSheets(tabs,numeric=true) {
     const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rels="http://schemas.openxmlformats.org/package/2006/relationships",docRels="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const files=[],links=[],types=[],namesXML=[];
+    const styled=tabs.length>1;
+    if(styled){
+     types.push('<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>');
+     links.push('<Relationship Id="styles" Type="'+docRels+'/styles" Target="styles.xml"/>');
+    }
+    for(const [title,rows] of tabs){
+    const id=files.length+1;
     const sheet=['<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="16384" width="23" customWidth="1"/></cols><sheetData>'];
     let n=0,last="A";const names=[];
     for(const row of rows){n++;if(n===1){last=colName(row.length-1);for(let i=0;i<row.length;i++)names.push(colName(i));}
-      const cells=row.map((v,i)=>numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'" t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
+      if(n===1&&styled)sheet[0]=sheet[0].replace('min="1" max="16384"','min="1" max="4" width="31" customWidth="1"/><col min="5" max="16384"');
+      const cells=row.map((v,i)=>numeric&&Number.isFinite(v)?'<c r="'+names[i]+n+'" t="n"><v>'+v+'</v></c>':'<c r="'+names[i]+n+'"'+(styled&&n===1?' s="1"':'')+' t="inlineStr"><is><t xml:space="preserve">'+xmlSafe(v)+'</t></is></c>');
       sheet.push('<row r="'+n+'">'+cells.join("")+'</row>');
     }
     sheet.push('</sheetData><autoFilter ref="A1:'+last+n+'"/></worksheet>');
+    files.push(["xl/worksheets/sheet"+id+".xml",sheet.join("")]);
+    links.push('<Relationship Id="rId'+id+'" Type="'+docRels+'/worksheet" Target="worksheets/sheet'+id+'.xml"/>');
+    types.push('<Override PartName="/xl/worksheets/sheet'+id+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
+    namesXML.push('<sheet name="'+xmlSafe(title).replace(/"/g,"&quot;")+'" sheetId="'+id+'" r:id="rId'+id+'"/>');
+    }
+    if(styled)files.push(["xl/styles.xml",'<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF124E98"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>']);
     return storeZip([
-      ["[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+      ["[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+types.join("")+'</Types>'],
       ["_rels/.rels",'<Relationships xmlns="'+rels+'"><Relationship Id="rId1" Type="'+docRels+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
-      ["xl/workbook.xml",'<workbook xmlns="'+ns+'" xmlns:r="'+docRels+'"><sheets><sheet name="Conciliación" sheetId="1" r:id="rId1"/></sheets></workbook>'],
-      ["xl/_rels/workbook.xml.rels",'<Relationships xmlns="'+rels+'"><Relationship Id="rId1" Type="'+docRels+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
-      ["xl/worksheets/sheet1.xml",sheet.join("")]]);
+      ["xl/workbook.xml",'<workbook xmlns="'+ns+'" xmlns:r="'+docRels+'"><sheets>'+namesXML.join("")+'</sheets></workbook>'],
+      ["xl/_rels/workbook.xml.rels",'<Relationships xmlns="'+rels+'">'+links.join("")+'</Relationships>'],
+      ...files]);
   }
   function* reportRows(groups,bases,cfg) {
     const headers=[...cfg.keys.map(p=>"Clave · "+bases[0].headers[p.a]),"Resultado","Presencia","Fila en base 1","Fila en base 2"];
@@ -64,6 +80,6 @@
       }
     }
   }
-  Object.assign(MedFiles,{csvReport,xlsxReport});
+  Object.assign(MedFiles,{csvReport,xlsxReport,xlsxSheets});
   MedEngine.reportRows=reportRows;
 })();

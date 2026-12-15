@@ -25,6 +25,7 @@ function view() {
   if(requested==="ayuda")return "ayuda";
   if(requested==="usuarios" && Portal.canManage)return "usuarios";
   if(requested==="consulta")return "consulta";
+  if(requested==="asistencia"&&Portal.canCross)return "asistencia";
   if(requested==="multicruce" && Portal.canCross)return "multicruce";
   if(requested==="bases" && Portal.canCross)return "bases";
   if(requested==="duplicados" && Portal.canExport)return "duplicados";
@@ -35,7 +36,7 @@ function view() {
 
 // Las rutas anteriores siguen funcionando; cada familia tiene un único acceso lateral.
 const moduleGroups=[
- {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"]]},
+ {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"],["asistencia","Hipertensión y diabetes"]]},
  {id:"excel",title:"Herramientas de Excel",tabs:[["excel","Herramientas"],["validacion","Validación de bases"]]},
  {id:"glosas",title:"Glosas y devoluciones",tabs:[["glosas","Glosas"],["devoluciones","Devoluciones"]]}
 ];
@@ -108,9 +109,10 @@ function render(){
  document.querySelectorAll(".nav-folder").forEach(folder=>{const current=!!folder.querySelector("[aria-current=page]");folder.classList.toggle("has-current",current);if(current)folder.open=true;else if(v==="inicio")folder.open=false;});
  if(v==="ayuda"){renderHelp();return;}
  if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(heading)+'</h1><p>Gestión de cuentas médicas</p></div></section>'+moduleTabs(v)+'<div id="work"></div>';Workspace.render($("#work"),v);return;}
- const desc={multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de la EPS.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y de la EPS.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
- $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
+ const desc={asistencia:"Cruza hipertensión, diabetes y atenciones para revisar la asistencia a citas.",multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de la EPS.",consulta:"Busca un paciente por documento u otro campo y verifica en qué bases aparece.",bases:"Revisa los archivos de facturación de la IPS y de la EPS.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
+ $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && v!=="asistencia" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
+ if(v==="asistencia"){Asistencia.render($("#work"));return;}
  if(v==="multicruce"){Multi.render($("#work"));return;}
  if(v==="consulta"){lookupForm();if(Portal.canCross)Productivity.batchLookup($("#work"));$("#work").insertAdjacentHTML("afterbegin",'<section class="section"><div class="section-heading"><h2>Bases para la consulta</h2></div>'+cards()+'</section>');return;}
  $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
