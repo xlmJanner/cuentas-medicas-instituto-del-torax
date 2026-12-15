@@ -4,7 +4,7 @@ const Asistencia=(()=>{
  const riskLabel="Clasificación Riesgo Marcación - 247 Id",authLabel="Fecha Emision Autorizacion ID";
  const matchColumn=(list,label)=>list.findIndex(h=>MedEngine.headerName(h)===MedEngine.headerName(label));
  const titles=["Asistieron a cita","No asistieron a cita"];
- const headers=["TIPO ID","NÚMERO IDENTIFICACIÓN","NOMBRE AFILIADO","SEXO","EDAD","Teléfono","Dirección","Clasificación Riesgo","DIAGNÓSTICO (Clasificación Parámetro - 7 Id)","FECHA CITA","FECHA CITA 2","Fecha Emisión Últ. Autorización","ÚLTIMA PRESTACIÓN ODONTOLÓGICA","N° CITAS 2026","ESTADO ASISTENCIA"];
+ const headers=["TIPO ID","NÚMERO IDENTIFICACIÓN","NOMBRE AFILIADO","SEXO","EDAD","TELÉFONO","DIRECCIÓN","CLASIFICACIÓN RIESGO","DIAGNÓSTICO (CLASIFICACIÓN PARÁMETRO - 7 ID)","FECHA CITA","FECHA CITA 2","FECHA EMISIÓN ÚLT. AUTORIZACIÓN","ÚLTIMA PRESTACIÓN ODONTOLÓGICA","N° CITAS 2026","ESTADO ASISTENCIA"];
  const cell=(v,k)=>k>=0?String(v[k]??"").trim():"";
  const display=day=>day?day.split("-").reverse().join("/"):"";
  function stamp(value){
