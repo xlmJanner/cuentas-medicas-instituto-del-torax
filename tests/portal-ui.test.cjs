@@ -8,11 +8,11 @@ function fixture(list){
  if(m==="POST"){list.push({...data,id:"new",done:false});return {id:"new"}}
  if(m==="PATCH")list[0].done=data.done;
  }};
- return Function("Portal","Registro","notify","confirm","navigator",read("productividad").replace("return {mountTasks,","return {refreshTasks,mutateTask,plus,presets,weekday,addTask,mountTasks,")+";return Productivity")(Portal,Registro,()=>{},()=>true,{});
+ return Function("Portal","Registro","notify","confirm","navigator",read("productividad").replace("return {mountTasks,","return {refreshTasks,mutateTask,plus,nextDue,weekday,addTask,mountTasks,")+";return Productivity")(Portal,Registro,()=>{},()=>true,{});
 }
 const event=done=>({target:{closest:()=>({dataset:{task:"abc",done}})}});
 test("fechas, año y rutinas",()=>{
- const f=fixture([]);assert.equal(f.plus("2024-02-23",7),"2024-03-01");assert.equal(f.plus("2026-12-31",7),"2027-01-07");assert.deepEqual(f.presets.map(p=>p[1]),[4,4,5]);
+ const f=fixture([]);assert.equal(f.plus("2024-02-23",7),"2024-03-01");assert.equal(f.plus("2026-12-31",7),"2027-01-07");assert.equal(f.nextDue({title:"↻ Mensual 31 · Mes",due:"2028-01-31"}),"2028-02-29");
 });
 test("repetir, reabrir y volver a completar no duplica",async()=>{
  const list=[task()],f=fixture(list);await f.refreshTasks();
@@ -36,3 +36,12 @@ test("papelera reversible y totales",async()=>{
  const filter=q("#pay-filter");filter.selectedIndex=3;filter.onchange();assert.ok(q("#pay-export").disabled);assert.match(q("#pay-list").innerHTML,/Restaurar/);await click();assert.deepEqual(row,{...payment,version:3});
 });
 test("menú y rutas",()=>{assert.doesNotMatch(read("app")+read("workspace"),/fevrips|Privacidad y archivos|Plantillas|Auditoría de bases/);assert.match(read("app"),/navItem\("pendientes"/);});
+
+test("febrero corto mantiene el día original",async()=>{
+ const t={...task(),title:"↻ Mensual 31 · Cierre",due:"2027-01-31"},list=[t],f=fixture(list);
+ await f.refreshTasks();await f.mutateTask(event("1"));assert.equal(list[1].due,"2027-02-28");assert.equal(f.nextDue(list[1]),"2027-03-31");
+});
+test("PDF paginado y caracteres en español",()=>{
+ const pdf=Function(read("informes")+";return Informes")().build("Control",["Factura","Descripción"],[200,580],Array.from({length:80},()=>["XX","Prueba (á)"]));
+ assert.ok(pdf.startsWith("%PDF"));assert.ok(pdf.includes("28e129"));assert.ok(pdf.match(/\/Type \/Page /g).length>1);
+});

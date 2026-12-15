@@ -35,9 +35,32 @@ const Productivity=(()=>{
   if(!Number.isFinite(+date)||date.getUTCFullYear()>9999)throw Error("Fecha fuera del intervalo válido.");
   return date.toISOString().slice(0,10);
  }
- const presets=[["RIPS Medicina",4],["RIPS Odontología",4],["Facturar particular",5]];
+ const month=t=>/^↻ Mensual ([1-9]|[12]\d|3[01]) · /.exec(t.title);
+ const recurring=t=>weekly(t)||!!month(t);
+ const cleanTitle=t=>weekly(t)?t.title.slice(weekTag.length):t.title.slice(month(t)?.[0].length||0);
+ const cycle=t=>weekly(t)?"Cada "+days[weekday(t.due)]:month(t)?"Mensual · día "+month(t)[1]:"Una sola vez";
+ function nextDue(t){
+  if(!month(t))return plus(t.due,7);
+  const d=new Date(t.due+"T12:00:00Z");
+  d.setUTCMonth(d.getUTCMonth()+2,0);
+  d.setUTCDate(Math.min(+month(t)[1],d.getUTCDate()));
+  if(d.getUTCFullYear()>9999)throw Error("Fecha fuera de rango.");
+  return d.toISOString().slice(0,10);
+ }
+ const icons={
+  "1":["Completar","M5 12l4 4L19 6"],
+  "0":["Reabrir","M3 11a9 9 0 1 1 2 7M3 4v7h7"],
+  edit:["Editar recordatorio","M4 16L16 4l4 4L8 20H4zM13 7l4 4"],
+  stop:["Finalizar serie","M5 5h14v14H5zM9 9h6v6H9z"],
+  delete:["Eliminar","M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"]
+ };
+ function icon(t,op){
+  const [label,path]=icons[op];
+  return '<button type="button" class="task-icon" data-task="'+esc(t.id)+'" data-done="'+op+'" aria-label="'+label+'" title="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></button>';
+ }
+ const actions=(t,alert=false)=>'<span class="task-actions">'+icon(t,t.done?"0":"1")+(!t.done?icon(t,"edit"):"")+(!alert&&recurring(t)&&!t.done?icon(t,"stop"):"")+(!alert?icon(t,"delete"):"")+'</span>';
  const badge=t=>'<span class="task-badge '+(t.done?"finished":due(t)?"urgent":"future")+'">'+state(t)+'</span>';
- const taskLabel=t=>weekly(t)?esc(t.title.slice(weekTag.length))+'<small class="weekly">↻ Cada '+days[weekday(t.due)]+'</small>':esc(t.title);
+ const taskLabel=t=>esc(cleanTitle(t))+(recurring(t)?'<small class="weekly">↻ '+cycle(t)+'</small>':"");
  const serialize=fn=>navigator.locks?navigator.locks.request("torax-pendientes",fn):fn();
  async function addTask(data,repeat=false){
   const {tasks}=await Registro.request("/api/pendientes");
@@ -46,17 +69,18 @@ const Productivity=(()=>{
    if(repeat)return;
    throw Error("Ya tienes esta tarea para ese día.");
   }
-  if(repeat&&mine.some(t=>t.due>data.due&&weekday(t.due)===weekday(data.due)))return;
+  if(repeat&&mine.some(t=>t.due>data.due&&(month(data)||weekday(t.due)===weekday(data.due))))return;
+  if(!repeat&&month(data)&&mine.some(t=>!t.done))throw Error("Ya tienes activa esa tarea mensual.");
   if(!repeat&&weekly(data)&&mine.some(t=>!t.done&&weekday(t.due)===weekday(data.due)))throw Error("Ya tienes activa esa tarea semanal.");
   await Registro.request("/api/pendientes","POST",data);
  }
  const priority={Alta:0,Media:1,Baja:2};
- let cache=[],version=0,alerts,view,offline=false;
+ let editId=null,cache=[],version=0,alerts,view,offline=false;
  function paintTasks(){
   const active=cache.filter(t=>t.canEdit!==false&&due(t));
   if(alerts){
    const html=active.length?'<strong>Recordatorios · '+active.length+'</strong>'+active.map(t=>
-    '<div class="task-reminder"><div><small>'+state(t)+' · '+esc(t.due)+' · '+esc(t.priority)+'</small><b>'+taskLabel(t)+'</b></div><button class="btn primary" data-task="'+esc(t.id)+'" data-done="1">Completada</button></div>').join(""):"";
+    '<div class="task-reminder"><div><small>'+state(t)+' · '+esc(t.due)+' · '+esc(t.priority)+'</small><b>'+taskLabel(t)+'</b></div>'+actions(t,true)+'</div>').join(""):"";
    const content=html+(offline?note("No pudimos actualizar tus recordatorios. Reintentaremos en un minuto."):"");
    if(alerts.lastContent!==content){
     alerts.innerHTML=content;
@@ -86,19 +110,19 @@ const Productivity=(()=>{
   const id=button.dataset.task,remove=button.dataset.done==="delete";
   if(!cache.some(t=>String(t.id)===id&&t.canEdit!==false))return;
   const t=cache.find(x=>String(x.id)===id),stop=button.dataset.done==="stop";
-  if(stop&&!confirm("¿Completar esta tarea sin programar la próxima semana?"))return;
-  if(remove&&(due(t)||!confirm("¿Eliminar este pendiente?")))return;
+  if(stop&&!confirm("¿Completar esta tarea sin programar la siguiente?"))return;
+  if(remove&&!confirm("¿Eliminar este recordatorio?"))return;
   button.disabled=true;
   try{
    const done=stop||button.dataset.done==="1";
    await serialize(async()=>{
-    if(done&&weekly(t)&&!stop&&!t.done){
-     const next={title:t.title,due:plus(t.due,7),priority:t.priority};
+    if(done&&recurring(t)&&!stop&&!t.done){
+     const next={title:t.title,due:nextDue(t),priority:t.priority};
      await addTask(next,true);
     }
    await Registro.request("/api/pendientes/"+encodeURIComponent(id),remove?"DELETE":"PATCH",remove?undefined:{done}); 
    });
-   if(done&&weekly(t)&&!stop)notify("Próxima fecha programada · "+plus(t.due,7));
+   if(done&&recurring(t)&&!stop)notify("Próxima fecha programada · "+nextDue(t));
    if(remove)cache=cache.filter(t=>String(t.id)!==id);
    else cache=cache.map(t=>String(t.id)===id?{...t,done}:t);
    record("Pendiente",1);
@@ -114,7 +138,17 @@ const Productivity=(()=>{
   alerts.hidden=true;
   alerts.setAttribute("aria-label","Recordatorios pendientes");
   alerts.setAttribute("aria-live","polite");
-  alerts.onclick=mutateTask;
+  alerts.onclick=e=>{
+   const edit=e.target.closest('button[data-done="edit"]');
+   if(!edit)return mutateTask(e);
+   editId=edit.dataset.task;
+   if(location.hash==="#pendientes"){
+    const day=document.querySelector("#task-day"),filter=document.querySelector("#task-state");
+    if(day&&filter){day.value="";filter.value="open";filter.onchange();
+     const target=[...document.querySelectorAll('#task-rows button[data-done="edit"]')].find(b=>b.dataset.task===editId);
+     editId=null;target?.click();}
+   }else location.hash="#pendientes";
+  };
   document.querySelector("#main").before(alerts);
   const tick=()=>{if(!document.hidden){paintTasks();refreshTasks();}};
   document.addEventListener("visibilitychange",tick);
@@ -125,30 +159,51 @@ const Productivity=(()=>{
  async function tasks(root,notifications=false){
   root.innerHTML=panel(notifications?"Mis notificaciones":"Pendientes del equipo",
    note("Consulta las tareas disponibles según tu permiso. Solo puedes modificar las que te pertenecen. Los avisos personales aparecen en la fecha elegida (hora de Colombia) hasta completar la tarea. Evita datos de pacientes.")+
-   (notifications?"":'<div class="task-presets"><strong>Rutinas semanales</strong>'+presets.map(([title,n],i)=>'<button class="btn" type="button" data-preset="'+i+'">'+days[n]+' · '+title+'</button>').join("")+'</div><form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option></select></label></div><p class="note" id="task-cycle"></p><button class="btn primary">Crear pendiente</button></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>')+
-   btn("task-refresh","Actualizar")+'<div id="task-rows" role="status">Cargando pendientes…</div>');
+   (notifications?"":'<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><p class="note" id="task-cycle"></p><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>')+
+   btn("task-refresh","Actualizar")+(Portal.canExport?btn("task-pdf","Exportar PDF"):"")+'<div id="task-rows" role="status">Cargando pendientes…</div>');
   const out=q(root,"task-rows"),day=q(root,"task-day"),filter=q(root,"task-state");
   const draw=()=>{
    const items=cache.filter(t=>notifications?(t.canEdit!==false&&due(t)):(!day.value||day.value===t.due)&&(filter.value==="all"||(filter.value==="due"?due(t):Boolean(t.done)===(filter.value==="done"))));
+   const pdf=q(root,"task-pdf");
+   if(pdf){
+    pdf.disabled=offline||!items.length;
+    pdf.onclick=()=>Informes.save("Pendientes",["Tarea","Responsable","Fecha","Prioridad","Estado","Frecuencia"],[225,150,90,75,95,145],items.map(t=>[cleanTitle(t),Registro.ownerName(t,"pendientes"),t.due,t.priority,state(t),cycle(t)]));
+   }
    const html=(offline?"":note(Registro.status("pendientes")))+(offline?note("No se pudo sincronizar. Los datos pueden estar desactualizados."):"")+(items.length?
     '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tarea</th><th>Responsable</th><th>Fecha</th><th>Prioridad</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+items.map(t=>
-     '<tr><td>'+taskLabel(t)+'</td><td>'+esc(Registro.ownerName(t,"pendientes"))+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+badge(t)+'</td><td>'+(t.canEdit===false?'Solo consulta':'<button class="btn" data-task="'+esc(t.id)+'" data-done="'+Number(!t.done)+'">'+(t.done?"Reabrir":"Completada")+'</button> '+(weekly(t)&&!t.done?'<button class="btn" data-task="'+esc(t.id)+'" data-done="stop">Finalizar serie</button> ':'' )+(due(t)?"":'<button class="btn remove" data-task="'+esc(t.id)+'" data-done="delete">Eliminar</button>'))+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
+     '<tr><td>'+taskLabel(t)+'</td><td>'+esc(Registro.ownerName(t,"pendientes"))+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.priority)+'</td><td>'+badge(t)+'</td><td>'+(t.canEdit===false?'Solo consulta':actions(t))+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
    if(out.lastContent!==html){out.innerHTML=html;out.lastContent=html;}
   };
   view={draw,out};
-  out.onclick=mutateTask;
+  let editing=null;
+  out.onclick=e=>{
+   const b=e.target.closest("button[data-task]");
+   if(!b)return;
+   if(b.dataset.done!=="edit")return mutateTask(e);
+   const t=cache.find(x=>String(x.id)===b.dataset.task&&x.canEdit!==false&&!x.done);
+   if(!t)return;
+   if(!form){editId=t.id;location.hash='#pendientes';return;}
+   editing=t;
+   const f=form.elements;
+   f.title.value=cleanTitle(t);f.due.value=t.due;f.priority.value=t.priority;
+   f.repeat.value=weekly(t)?"week":month(t)?"month":"";
+   form.querySelector("button").textContent="Guardar cambios";
+   q(root,"task-cancel").hidden=false;f.repeat.onchange();f.title.focus();
+  };
   const form=q(root,"task-form");
   if(form){
    const fields=form.elements;
    function hint(){
     const day=weekday(fields.due.value);
-    q(root,"task-cycle").textContent=fields.repeat.value&&days[day]?"Cada "+days[day]+". Al completar la tarea se crea la de siete días después. Finalizar serie cierra la tarea sin repetirla.":"";
+    q(root,"task-cycle").textContent=!fields.repeat.value||!days[day]?"":fields.repeat.value==="month"?"Cada mes, el día "+anchor()+". Si no existe, se usa el último día. Al completar se crea la siguiente tarea.":"Cada "+days[day]+". Al completar se programa la semana siguiente.";
    }
    fields.repeat.onchange=fields.due.onchange=hint;
-   for(const button of root.querySelectorAll("[data-preset]"))button.onclick=()=>{
-    const [label,n]=presets[button.dataset.preset],now=today();
-    fields.title.value=label;fields.due.value=plus(now,(n-weekday(now)+7)%7);fields.repeat.value="week";hint();fields.title.focus();
-   };
+   function anchor(){return editing&&month(editing)&&editing.due===fields.due.value?+month(editing)[1]:Number(fields.due.value.slice(-2));}
+   function reset(){editing=null;form.reset();fields.due.value=today();form.querySelector("button").textContent="Crear pendiente";q(root,"task-cancel").hidden=true;hint();}
+   q(root,"task-cancel").onclick=reset;
+
+
+
    day.onchange=filter.onchange=draw;
    q(root,"task-today").onclick=()=>{day.value=today();filter.value="open";draw();};
    q(root,"task-clear").onclick=()=>{day.value="";draw();};
@@ -157,13 +212,16 @@ const Productivity=(()=>{
     const b=form.querySelector("button"),data=Object.fromEntries(new FormData(form));
     data.title=data.title.trim();
     if(!data.title)return notify("Escribe la tarea.");
-    if(weekly(data))return notify("Usa el selector Repetir para indicar la frecuencia.");
+    if(recurring(data))return notify("Usa el selector Repetir para indicar la frecuencia.");
     if(data.repeat==="week")data.title=weekTag+data.title;
-    if(data.title.length>100)return notify("Usa hasta "+(100-weekTag.length)+" caracteres para una tarea semanal.");
+    if(data.repeat==="month")data.title="↻ Mensual "+anchor()+" · "+data.title;
+    if(data.title.length>100)return notify("Acorta el título en "+(data.title.length-100)+" caracteres para esta frecuencia.");
     delete data.repeat;if(b.disabled)return;b.disabled=true;
     try{
-     await serialize(()=>addTask(data));
-     form.reset();form.elements.due.value=today();day.value="";filter.value="open";hint();
+     const current=editing;
+     if(current)await Registro.request("/api/pendientes/"+encodeURIComponent(current.id),"PATCH",{...data,before:{title:current.title,due:current.due,priority:current.priority,done:current.done}});
+     else await serialize(()=>addTask(data));
+     if(editing===current)reset();day.value="";filter.value="open";
      record("Pendiente",1);notify("Pendiente guardado.");
      await refreshTasks();
     }catch(err){notify(err.message);}finally{b.disabled=false;}
@@ -171,6 +229,7 @@ const Productivity=(()=>{
   }
   q(root,"task-refresh").onclick=refreshTasks;
   await refreshTasks();
+  if(editId&&form&&root.isConnected){const b=[...out.querySelectorAll('[data-done="edit"]')].find(x=>x.dataset.task===editId);editId=null;b?.click();}
  }
  function workflow(root){
   const available=bases.filter(b=>b&&!b.demo);
