@@ -83,12 +83,12 @@ test("solo hay avisos personales el día previsto y no hay segunda lista",async(
  const {todayOnly}=Function(read("productividad").replace("return {mountTasks,","return {todayOnly,mountTasks,")+";return Productivity")();
  assert.equal(todayOnly(item,date),true);
  for(const change of [{due:"2026-12-14"},{due:"2026-12-16"},{done:true},{canEdit:false}])assert.equal(todayOnly({...item,...change},date),false);
- const section=read("productividad").split("async function notifications(root)")[1].split("async function tasks")[0];
- assert.doesNotMatch(section,/task-rows|task-form|<table/);
- assert.match(section,/#pendientes/);
+ assert.doesNotMatch(read("app")+read("workspace")+read("productividad"),/notificaciones|function notifications/i);
+ assert.match(read("productividad"),/Recordatorios de hoy/);
+ assert.match(read("acceso-menu"),/Productivity\.mountTasks\(\)/);
 });
 test("retirar accesos y conservar cruce, vista previa, duplicados y Excel",()=>{
  const src=read("app")+read("workspace");
  assert.doesNotMatch(src,/Consulta de pacientes|Bases cargadas|Automatizaciones|#consulta|#bases|"automatizaciones"|"consulta"|"bases"/);
- for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes","notificaciones"])assert.ok(src.includes(name));
+ for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes"])assert.ok(src.includes(name));
 });
