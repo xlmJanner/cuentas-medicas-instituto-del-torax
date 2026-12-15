@@ -157,15 +157,6 @@ const Productivity=(()=>{
   setInterval(tick,60000);
   tick();
  }
- async function notifications(root){
-  root.innerHTML=panel("Notificaciones de hoy",'<p id="alerts-count" role="status">Revisando avisos…</p>'+note("Los avisos aparecen arriba mientras tienes el portal abierto, solo el día del recordatorio en Colombia. Las tareas vencidas siguen en Pendientes.")+'<div class="actions"><a href="#pendientes" class="btn primary">Ir a Pendientes</a></div>');
-  const out=q(root,"alerts-count");
-  view={out,draw(){
-   const date=today(),n=cache.filter(t=>todayOnly(t,date)).length;
-   out.textContent=offline?"No se pudieron actualizar los avisos.":n===0?"No tienes avisos para hoy.":n===1?"Tienes un aviso para hoy.":"Tienes "+n+" avisos para hoy.";
-  }};
-  await refreshTasks();
- }
  async function tasks(root){
   root.innerHTML=panel("Mis pendientes",
    note("Los avisos se muestran solo el día elegido (hora de Colombia). Las tareas vencidas permanecen en esta lista. Evita datos de pacientes.")+
@@ -241,5 +232,5 @@ const Productivity=(()=>{
   await refreshTasks();
   if(editId&&form&&root.isConnected){const b=[...out.querySelectorAll('[data-done="edit"]')].find(x=>x.dataset.task===editId);editId=null;b?.click();}
  }
- return {mountTasks,record,history,tasks,notifications};
+ return {mountTasks,record,history,tasks};
 })();
