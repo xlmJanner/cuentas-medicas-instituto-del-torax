@@ -34,37 +34,48 @@ const Mensajes=(()=>{
   catch(e){notice=e.message;}
   finally{busy=false;controls();directory();}
  }
- function showBadge(){
+ function showBadge(count=contacts.reduce((n,u)=>n+Number(u.unread),0)){
   const nav=document.querySelector('[data-nav="mensajes"]');if(!nav)return;
-  const count=contacts.reduce((n,u)=>n+Number(u.unread),0);
   let badge=nav.querySelector("strong");
   if(!badge){badge=document.createElement("strong");badge.className="msg-count";nav.append(badge);}
   badge.hidden=!count;badge.textContent=count>99?"99+":String(count);badge.setAttribute("aria-label",count+" mensajes sin leer");
  }
- async function directory(){
-  if(pending)return;
+ let reloadList=false;
+ async function directory(summary=false){
+  if(pending){if(!summary&&ui)reloadList=true;return;}
   pending=true;
   try{
    const ping=initialized&&Date.now()-lastPing>=25000;
-   const result=await request(ping?"?age="+Math.min(301,Math.floor((Date.now()-activity)/1000)):"");
+   const age=ping?"age="+Math.min(301,Math.floor((Date.now()-activity)/1000)):"";
+   const query=[summary?"resumen=1":"",age].filter(Boolean).join("&");
+   const result=await request(query?"?"+query:"");
+   if(summary&&Number.isInteger(result.unread)){
+    if(ping)lastPing=Date.now();
+    lastList=Date.now();showBadge(result.unread);return;
+   }
    if(ping)lastPing=Date.now();
    contacts=result.group?[result.group,...result.contacts]:result.contacts;
    owner=result.me;if(!busy)muted=!!result.muted;
    controls();error="";lastList=Date.now();showBadge();
   }catch(e){error=e.message;}
-  finally{pending=false;ui?.list();}
+  finally{
+   pending=false;
+   if(!summary)ui?.list();
+   if(reloadList){reloadList=false;if(ui)directory();}
+  }
  }
  function tick(){
-  if(document.hidden){if(Date.now()-lastList>=30000)directory();return;}
-  if(Date.now()-lastList>(ui?9000:29000))directory();
+  if(document.hidden&&Date.now()-lastList<30000)return;
+  directory(!ui);
+  if(document.hidden)return;
   ui?.refresh();
  }
  function start(){
   if(initialized)return;initialized=true;
-  setInterval(tick,5000);document.addEventListener("visibilitychange",tick);
+  setInterval(tick,2000);document.addEventListener("visibilitychange",tick);
   const awake=()=>{const away=Date.now()-activity>=300000;activity=Date.now();if(away){lastPing=0;directory();}};
   for(const event of ["pointerdown","keydown","pointermove","scroll","focus","touchstart"])window.addEventListener(event,awake,{passive:true,capture:true});
-  window.addEventListener("focus",tick);
+  window.addEventListener("focus",tick);window.addEventListener("online",tick);
   window.addEventListener("pagehide",e=>{if(!e.persisted)leave();});directory();
  }
  function leave(){ui?.dispose();ui=null;}
