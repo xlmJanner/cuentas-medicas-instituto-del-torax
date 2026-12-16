@@ -22,6 +22,7 @@ function deduplicateRecords(base,columns,keepLast=false){
 const navHash=route=>"#"+route;
 function view() {
   const requested=location.hash.slice(1);
+  if(requested==="mensajes")return "mensajes";
   if(requested==="ayuda")return "ayuda";
   if(requested==="usuarios" && Portal.canManage)return "usuarios";
   if(requested==="asistencia"&&Portal.canCross)return "asistencia";
@@ -53,7 +54,7 @@ const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pa
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navItem("pendientes","Pendientes","book")+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navItem("pendientes","Pendientes","book")+'<a class="nav-link" href="#mensajes" data-nav="mensajes">'+Mensajes.icon("bubble")+'Mensajes</a>'+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Administración","settings",adminNav));
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";
 
@@ -68,7 +69,7 @@ if(Portal.canExport){
 $(".brand").href=navHash(Portal.start);
 }
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),multicruce:"Cruce múltiple",cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),multicruce:"Cruce múltiple",cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
@@ -97,7 +98,7 @@ function cards(){
 }
 function renderHelp(){
  const sections=[["Cargar archivos","Selecciona una base vacía, arrastra o elige un archivo XLSX, CSV, TSV o TXT. Revisa hoja y encabezados antes de importar. No se cargan ejemplos. Los originales guardados están en el archivo compartido, si el servidor lo tiene habilitado."]];
- sections.push(["Pendientes y recordatorios","En Pendientes puedes crear, editar y completar tareas. Los avisos se muestran dentro del portal solo el día del recordatorio, según la hora de Colombia. Las tareas vencidas continúan en Pendientes."]);
+ sections.push(["Mensajes","Busca un compañero activo y selecciona su nombre. Puedes enviar texto, adjuntar un archivo de hasta 10 MB o grabar una nota de voz de hasta tres minutos. Detén la grabación y revisa el audio antes de enviarlo. Evita compartir información de pacientes."],["Pendientes y recordatorios","En Pendientes puedes crear, editar y completar tareas. Los avisos se muestran dentro del portal solo el día del recordatorio, según la hora de Colombia. Las tareas vencidas continúan en Pendientes."]);
  if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Historial de actividades","Revisa las actividades según tu permiso."]);
  if(Portal.canExport)sections.push(["Quitar duplicados y exportar","Elige la clave y qué registro conservar. Revisa las filas retiradas, confirma y descarga una copia. Puedes deshacer la limpieza en la sesión."]);
  if(Portal.canManage)sections.push(["Usuarios y permisos","Administra las cuentas de acuerdo con tu nivel. No compartas credenciales. Los usuarios solo acceden a las funciones autorizadas."]);
@@ -107,6 +108,8 @@ function renderHelp(){
 function render(){
  const v=view(),module=moduleFor(v),heading=module?.title||titles[v];$("#crumb").textContent=heading;document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===(module?.id||v))a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  document.querySelectorAll(".nav-folder").forEach(folder=>{const current=!!folder.querySelector("[aria-current=page]");folder.classList.toggle("has-current",current);if(current)folder.open=true;else if(v==="inicio")folder.open=false;});
+ Mensajes.leave();
+ if(v==="mensajes"){Mensajes.render($("#page"));return;}
  if(v==="ayuda"){renderHelp();return;}
  if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(heading)+'</h1><p>Gestión de cuentas médicas</p></div></section>'+moduleTabs(v)+'<div id="work"></div>';Workspace.render($("#work"),v);return;}
  const desc={asistencia:"Cruza las marcas de hipertensión y diabetes con las atenciones para revisar la asistencia a citas.",multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de la EPS.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
