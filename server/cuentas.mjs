@@ -239,76 +239,10 @@ const chatTypes=new Map(Object.entries({
  webm:"video/webm",mp4:"video/mp4",mov:"video/quicktime",
  ...Object.fromEntries("pdf xlsx xls doc docx ppt pptx csv txt zip rar 7z xml json heic heif tsv".split(" ").map(k=>[k,"application/octet-stream"]))
 }));
-const url64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-const decode64=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
-const ec={name:"ECDSA",namedCurve:"P-256"};
-async function wrappingKey(env){
- if(!env.PORTAL_PEPPER)fail(503,"Avisos no disponibles.");
- return crypto.subtle.importKey("raw",await crypto.subtle.digest("SHA-256",encoder.encode("portal-vapid-v1:"+env.PORTAL_PEPPER)),"AES-GCM",false,["encrypt","decrypt"]);
-}
-async function pushKey(env){
- const db=env.DB,sql="SELECT * FROM portal_push_keys WHERE id=1",existing=await one(db,sql);
- if(existing)return existing;
- const pair=await crypto.subtle.generateKey(ec,true,["sign","verify"]),iv=crypto.getRandomValues(new Uint8Array(12));
- const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await wrappingKey(env),await crypto.subtle.exportKey("pkcs8",pair.privateKey));
- await run(db,"INSERT OR IGNORE INTO portal_push_keys VALUES(1,?,?,?)",url64(await crypto.subtle.exportKey("raw",pair.publicKey)),url64(iv),url64(cipher));
- return one(db,sql);
-}
-async function notifyChat(env,uid,peer,testSession=null){
- const db=env.DB;
- const {results}=testSession?await db.prepare("SELECT endpoint,session FROM portal_chat_push WHERE session=? AND owner=?").bind(testSession,uid).all():await db.prepare(`SELECT p.endpoint,p.session FROM portal_chat_push p
- JOIN portal_sessions s ON s.digest=p.session AND s.user_id=p.owner
- JOIN portal_users u ON u.id=p.owner JOIN portal_group_members g ON g.user_id=p.owner
- WHERE s.expires>? AND u.active=1 AND g.muted=0 AND p.owner<>? AND (?='familia' OR p.owner=?)`).bind(now(),uid,peer,peer).all();
- if(!results.length)return false;
- const {pub,iv,cipher}=await pushKey(env);
- const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode64(iv)},await wrappingKey(env),decode64(cipher));
- const key=await crypto.subtle.importKey("pkcs8",raw,ec,false,["sign"]);
- const tokens=new Map();
- async function deliver({endpoint,session}){
-  const aud=new URL(endpoint).origin;
-  if(!tokens.has(aud)){
-   const unsigned=[{typ:"JWT",alg:"ES256"},{aud,exp:now()+3600,sub:home}].map(o=>url64(encoder.encode(JSON.stringify(o)))).join(".");
-   tokens.set(aud,crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,encoder.encode(unsigned)).then(sig=>unsigned+"."+url64(sig)));
-  }
-  const response=await fetch(endpoint,{method:"POST",redirect:"error",body:new Uint8Array(0),signal:AbortSignal.timeout(8000),headers:{TTL:testSession?"30":"300",Urgency:"high",Authorization:"vapid t="+await tokens.get(aud)+", k="+pub}});
-  await response.body?.cancel();
-  if(!response.ok)console.error("chat-push: estado HTTP",response.status);
-  if([404,410].includes(response.status))await run(db,"DELETE FROM portal_chat_push WHERE endpoint=? AND session=?",endpoint,session);
-  return response.ok;
- }
- let accepted=false;
- for(let i=0;i<results.length;i+=5){
-  const outcomes=await Promise.allSettled(results.slice(i,i+5).map(deliver));
-  for(const r of outcomes){
-   if(r.status==="rejected")console.error("chat-push: fallo de conexión");
-   else if(r.value)accepted=true;
-  }
- }
- return accepted;
-}
-async function chatApi(req,env,me,path,m,ctx,sid){
+async function chatApi(req,env,me,path,m,sid){
  const db=env.DB,uid=me.id,params=new URL(req.url).searchParams;
  const enroll=()=>run(db,"INSERT OR IGNORE INTO portal_group_members(user_id,since_id) SELECT ?,coalesce(max(id),0) FROM portal_messages WHERE recipient='familia'",uid);
- if(path==="/api/chat/push/prueba"&&m==="POST"){
-  const bucket=await sha("push-test/"+uid+"/"+Math.floor(now()/60));
-  const row=await one(db,"INSERT INTO portal_limits(bucket,hits,expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits",bucket,now()+60);
-  if(row.hits>4)fail(429,"Espera un minuto antes de repetir la prueba.");
-  if((await one(db,"SELECT muted FROM portal_group_members WHERE user_id=?",uid))?.muted)fail(409,"Desactiva No molestar para probar los avisos.");
-  return {accepted:await notifyChat(env,uid,null,sid)};
- }
- if(path==="/api/chat/push"){
-  if(m==="GET")return {key:(await pushKey(env)).pub};
-  const {endpoint}=await body(req);
-  if(typeof endpoint!=="string"||endpoint.length>2048||!/^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\/[^\s#\\]+$/.test(endpoint))fail(400,"Servicio de avisos incompatible.");
-  if(m==="DELETE")await run(db,"DELETE FROM portal_chat_push WHERE owner=? AND endpoint=?",uid,endpoint);
-  else if(m==="POST"){
-   await enroll();
-   await run(db,"DELETE FROM portal_chat_push WHERE session=? OR session NOT IN (SELECT digest FROM portal_sessions WHERE expires>?)",sid,now());
-   await run(db,"INSERT OR REPLACE INTO portal_chat_push VALUES (?,?,?)",endpoint,uid,sid);
-  }else fail(405,"Método inválido.");
-  return {ok:true};
- }
+ if(path==="/api/chat/push"||path==="/api/chat/push/prueba")fail(410,"Avisos de escritorio en pausa.");
  if(path==="/api/chat/presencia"&&m==="PATCH"){
   const {muted}=await body(req);
   if(typeof muted!=="boolean")fail(400,"Estado inválido.");
@@ -321,16 +255,15 @@ async function chatApi(req,env,me,path,m,ctx,sid){
    await run(db,`INSERT INTO portal_presence VALUES (?,?,?,?) ON CONFLICT(session) DO UPDATE SET ping=excluded.ping,activity=max(activity,excluded.activity)`,sid,uid,now(),now()-age);
   let member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);
   if(!member){await enroll();member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);}
-  const summary=await one(db,"SELECT coalesce(max(id),0) AS last,coalesce(max(CASE WHEN sender<>? AND id>? THEN id END),0) AS incoming,count(CASE WHEN sender<>? AND id>? THEN 1 END) AS unread FROM portal_messages WHERE recipient='familia' AND id>?",uid,member.through_id,uid,member.through_id,member.since_id);
+  const summary=await one(db,"SELECT coalesce(max(id),0) AS last,count(CASE WHEN sender<>? AND id>? THEN 1 END) AS unread FROM portal_messages WHERE recipient='familia' AND id>?",uid,member.through_id,member.since_id);
   const {results}=await db.prepare(`SELECT u.id,u.name,COALESCE(u.alias,u.username) AS username,
     CASE WHEN g.muted=1 THEN 'muted' WHEN live.activity IS NULL THEN 'offline' WHEN live.activity<=? THEN 'away' ELSE 'online' END AS presence,
-    coalesce((SELECT max(id) FROM portal_messages WHERE recipient=? AND sender=u.id AND seen=0),0) AS incoming,
     (SELECT count(*) FROM portal_messages WHERE recipient=? AND sender=u.id AND seen=0) AS unread,
     max(COALESCE((SELECT max(id) FROM portal_messages WHERE sender=u.id AND recipient=?),0),
         COALESCE((SELECT max(id) FROM portal_messages WHERE sender=? AND recipient=u.id),0)) AS last
     FROM portal_users u LEFT JOIN portal_group_members g ON g.user_id=u.id LEFT JOIN
     (SELECT p.user_id,max(p.activity) activity FROM portal_presence p JOIN portal_sessions s ON s.digest=p.session WHERE p.ping>? AND s.expires>? GROUP BY p.user_id) live ON live.user_id=u.id
-    WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(now()-300,uid,uid,uid,uid,now()-100,now(),uid).all();
+    WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(now()-300,uid,uid,uid,now()-100,now(),uid).all();
   return {contacts:results,me:uid,muted:!!member.muted,group:{id:"familia",name:"Familia Instituto del Tórax",group:true,username:"Equipo",members:results.length+1,...summary}};
  }
  const attachment=path.match(/^\/api\/chat\/archivo\/(\d+)$/);
@@ -400,8 +333,6 @@ async function chatApi(req,env,me,path,m,ctx,sid){
     SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),group?uid:peer);
   if(!result.meta.changes)fail(404,"Cuenta no disponible.");
  }catch(err){if(key)await env.CHAT.delete(key).catch(()=>{});throw err;}
- const delivery=notifyChat(env,uid,peer).catch(()=>console.error("chat-push: error al preparar aviso"));
- if(ctx?.waitUntil)ctx.waitUntil(delivery);else await delivery;
  return await one(db,"SELECT id FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
 }
 
@@ -479,7 +410,7 @@ async function api(req,env,ctx){
   const sid=await sha(bearer.slice(7));
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
-  if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m,ctx,sid);
+  if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m,sid);
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
   if(/^\/api\/pagos(?:\/[a-f0-9-]{36})?$/.test(path))return paymentsApi(req,env,me,path,m);
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);
