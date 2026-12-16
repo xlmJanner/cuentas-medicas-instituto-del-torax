@@ -40,11 +40,14 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  token=admin;assert.deepEqual((await call(route)).messages,[]);await call(path,undefined,404);
  await login("dos");
  const contact=(await call("chat")).contacts.find(u=>u.username==="uno");assert.equal(contact.unread,4);
+ const count=()=>call("chat?resumen=1");
+ assert.deepEqual(await count(),{unread:4});
  const back="chat/"+contact.id;
  assert.equal(await call(path),"datos");
  const {messages}=await call(back);assert.equal(messages.length,4);assert.equal(messages[2].mime,"audio/webm");
  await call(back,{through:messages.at(-1).id},200,"PATCH");
  assert.equal((await call("chat")).contacts.find(u=>u.username==="uno").unread,0);
+ assert.deepEqual(await count(),{unread:0});
  for(let i=0;i<52;i++)await call(back,{nonce:crypto.randomUUID(),content:"Prueba "+i});
  token=a;
  const page=await call(route);assert.equal(page.messages.length,50);assert.equal(page.more,true);
@@ -70,9 +73,11 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  assert.equal(sent.length,0);
  token=a;
  assert.equal((await call("chat")).group.unread,1);assert.equal((await call("chat")).group.incoming,undefined);
+ assert.deepEqual(await count(),{unread:53});
  assert.equal(await call("chat/archivo/"+g.id),"equipo");
  await call(group,{through:g.id},200,"PATCH");
  assert.equal((await call("chat")).group.unread,0);
+ assert.deepEqual(await count(),{unread:52});
  await call("chat/presencia",{muted:true},200,"PATCH");
  await call("chat/push/prueba",{},410);
  token=admin;assert.equal(await state(),"muted");
@@ -86,5 +91,6 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  await login("tres");assert.equal((await call(group)).messages.length,1);
  token=a;assert.equal((await call("chat")).group.unread,1);assert.equal((await call("chat")).group.incoming,undefined);
  db.prepare("UPDATE portal_users SET active=0 WHERE id=?").run(peer);
+ assert.deepEqual(await count(),{unread:1});
  await call(route,undefined,404);await call(route,msg,404);
 });

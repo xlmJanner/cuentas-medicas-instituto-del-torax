@@ -253,6 +253,13 @@ async function chatApi(req,env,me,path,m,sid){
   const age=Number(params.get("age"));
   if(params.has("age")&&Number.isInteger(age)&&age>=0&&age<=301)
    await run(db,`INSERT INTO portal_presence VALUES (?,?,?,?) ON CONFLICT(session) DO UPDATE SET ping=excluded.ping,activity=max(activity,excluded.activity)`,sid,uid,now(),now()-age);
+  if(params.get("resumen")==="1"){
+   return one(db,`SELECT
+    (SELECT count(*) FROM portal_messages m JOIN portal_users u ON u.id=m.sender
+     WHERE m.recipient=? AND m.seen=0 AND u.active=1) +
+    (SELECT count(*) FROM portal_messages WHERE recipient='familia' AND sender<>?
+     AND id>(SELECT max(since_id,through_id) FROM portal_group_members WHERE user_id=?)) AS unread`,uid,uid,uid);
+  }
   let member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);
   if(!member){await enroll();member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);}
   const summary=await one(db,"SELECT coalesce(max(id),0) AS last,count(CASE WHEN sender<>? AND id>? THEN 1 END) AS unread FROM portal_messages WHERE recipient='familia' AND id>?",uid,member.through_id,member.since_id);
