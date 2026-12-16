@@ -239,40 +239,117 @@ const chatTypes=new Map(Object.entries({
  webm:"video/webm",mp4:"video/mp4",mov:"video/quicktime",
  ...Object.fromEntries("pdf xlsx xls doc docx ppt pptx csv txt zip rar 7z xml json heic heif tsv".split(" ").map(k=>[k,"application/octet-stream"]))
 }));
-async function chatApi(req,env,me,path,m){
+const url64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+const decode64=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+const ec={name:"ECDSA",namedCurve:"P-256"};
+async function wrappingKey(env){
+ if(!env.PORTAL_PEPPER)fail(503,"Avisos no disponibles.");
+ return crypto.subtle.importKey("raw",await crypto.subtle.digest("SHA-256",encoder.encode("portal-vapid-v1:"+env.PORTAL_PEPPER)),"AES-GCM",false,["encrypt","decrypt"]);
+}
+async function pushKey(env){
+ const db=env.DB,sql="SELECT * FROM portal_push_keys WHERE id=1",existing=await one(db,sql);
+ if(existing)return existing;
+ const pair=await crypto.subtle.generateKey(ec,true,["sign","verify"]),iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await wrappingKey(env),await crypto.subtle.exportKey("pkcs8",pair.privateKey));
+ await run(db,"INSERT OR IGNORE INTO portal_push_keys VALUES(1,?,?,?)",url64(await crypto.subtle.exportKey("raw",pair.publicKey)),url64(iv),url64(cipher));
+ return one(db,sql);
+}
+async function notifyChat(env,uid,peer){
+ const db=env.DB;
+ const {results}=await db.prepare(`SELECT p.endpoint,p.session FROM portal_chat_push p
+ JOIN portal_sessions s ON s.digest=p.session AND s.user_id=p.owner
+ JOIN portal_users u ON u.id=p.owner JOIN portal_group_members g ON g.user_id=p.owner
+ WHERE s.expires>? AND u.active=1 AND g.muted=0 AND p.owner<>? AND (?='familia' OR p.owner=?)`).bind(now(),uid,peer,peer).all();
+ if(!results.length)return;
+ const {pub,iv,cipher}=await pushKey(env);
+ const raw=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode64(iv)},await wrappingKey(env),decode64(cipher));
+ const key=await crypto.subtle.importKey("pkcs8",raw,ec,false,["sign"]);
+ const tokens=new Map();
+ async function deliver({endpoint,session}){
+  const aud=new URL(endpoint).origin;
+  if(!tokens.has(aud)){
+   const unsigned=[{typ:"JWT",alg:"ES256"},{aud,exp:now()+3600,sub:home}].map(o=>url64(encoder.encode(JSON.stringify(o)))).join(".");
+   tokens.set(aud,crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,encoder.encode(unsigned)).then(sig=>unsigned+"."+url64(sig)));
+  }
+  const response=await fetch(endpoint,{method:"POST",redirect:"error",headers:{TTL:"300",Authorization:"vapid t="+await tokens.get(aud)+", k="+pub}});
+  await response.body?.cancel();
+  if([404,410].includes(response.status))await run(db,"DELETE FROM portal_chat_push WHERE endpoint=? AND session=?",endpoint,session);
+ }
+ for(let i=0;i<results.length;i+=5)await Promise.allSettled(results.slice(i,i+5).map(deliver));
+}
+async function chatApi(req,env,me,path,m,ctx,sid){
  const db=env.DB,uid=me.id,params=new URL(req.url).searchParams;
+ const enroll=()=>run(db,"INSERT OR IGNORE INTO portal_group_members(user_id,since_id) SELECT ?,coalesce(max(id),0) FROM portal_messages WHERE recipient='familia'",uid);
+ if(path==="/api/chat/push"){
+  if(m==="GET")return {key:(await pushKey(env)).pub};
+  const {endpoint}=await body(req);
+  if(typeof endpoint!=="string"||endpoint.length>2048||!/^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\/[^\s#\\]+$/.test(endpoint))fail(400,"Servicio de avisos incompatible.");
+  if(m==="DELETE")await run(db,"DELETE FROM portal_chat_push WHERE owner=? AND endpoint=?",uid,endpoint);
+  else if(m==="POST"){
+   await enroll();
+   await run(db,"DELETE FROM portal_chat_push WHERE session=? OR session NOT IN (SELECT digest FROM portal_sessions WHERE expires>?)",sid,now());
+   await run(db,"INSERT OR REPLACE INTO portal_chat_push VALUES (?,?,?)",endpoint,uid,sid);
+  }else fail(405,"Método inválido.");
+  return {ok:true};
+ }
+ if(path==="/api/chat/presencia"&&m==="PATCH"){
+  const {muted}=await body(req);
+  if(typeof muted!=="boolean")fail(400,"Estado inválido.");
+  await enroll();await run(db,"UPDATE portal_group_members SET muted=? WHERE user_id=?",Number(muted),uid);
+  return {muted};
+ }
  if(path==="/api/chat"&&m==="GET"){
+  const age=Number(params.get("age"));
+  if(params.has("age")&&Number.isInteger(age)&&age>=0&&age<=301)
+   await run(db,`INSERT INTO portal_presence VALUES (?,?,?,?) ON CONFLICT(session) DO UPDATE SET ping=excluded.ping,activity=max(activity,excluded.activity)`,sid,uid,now(),now()-age);
+  let member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);
+  if(!member){await enroll();member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);}
+  const summary=await one(db,"SELECT coalesce(max(id),0) AS last,count(CASE WHEN sender<>? AND id>? THEN 1 END) AS unread FROM portal_messages WHERE recipient='familia' AND id>?",uid,member.through_id,member.since_id);
   const {results}=await db.prepare(`SELECT u.id,u.name,COALESCE(u.alias,u.username) AS username,
+    CASE WHEN g.muted=1 THEN 'muted' WHEN live.activity IS NULL THEN 'offline' WHEN live.activity<=? THEN 'away' ELSE 'online' END AS presence,
     (SELECT count(*) FROM portal_messages WHERE recipient=? AND sender=u.id AND seen=0) AS unread,
     max(COALESCE((SELECT max(id) FROM portal_messages WHERE sender=u.id AND recipient=?),0),
         COALESCE((SELECT max(id) FROM portal_messages WHERE sender=? AND recipient=u.id),0)) AS last
-    FROM portal_users u WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(uid,uid,uid,uid).all();
-  return {contacts:results};
+    FROM portal_users u LEFT JOIN portal_group_members g ON g.user_id=u.id LEFT JOIN
+    (SELECT p.user_id,max(p.activity) activity FROM portal_presence p JOIN portal_sessions s ON s.digest=p.session WHERE p.ping>? AND s.expires>? GROUP BY p.user_id) live ON live.user_id=u.id
+    WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(now()-300,uid,uid,uid,now()-100,now(),uid).all();
+  return {contacts:results,me:uid,muted:!!member.muted,group:{id:"familia",name:"Familia Instituto del Tórax",group:true,username:"Equipo",members:results.length+1,...summary}};
  }
  const attachment=path.match(/^\/api\/chat\/archivo\/(\d+)$/);
  if(attachment&&m==="GET"){
-  const file=await one(db,"SELECT object_key FROM portal_messages WHERE id=? AND (sender=? OR recipient=?)",Number(attachment[1]),uid,uid);
+  const file=await one(db,"SELECT object_key FROM portal_messages WHERE id=? AND (sender=? OR recipient=? OR (recipient='familia' AND id>(SELECT since_id FROM portal_group_members WHERE user_id=?)))",Number(attachment[1]),uid,uid,uid);
   if(!file?.object_key)fail(404,"Adjunto no disponible.");
   const object=await env.CHAT.get(file.object_key);
   if(!object)fail(404,"Adjunto no disponible.");
   return new Response(object.body,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Content-Security-Policy":"default-src 'none'"}});
  }
- const route=path.match(/^\/api\/chat\/(admin|[a-f0-9-]{36})$/);
- const peer=route?.[1];
- if(!peer||peer===uid||!await one(db,"SELECT id FROM portal_users WHERE active=1 AND id=?",peer))fail(404,"Cuenta no disponible.");
+ const route=path.match(/^\/api\/chat\/(familia|admin|[a-f0-9-]{36})$/);
+ const peer=route?.[1],group=peer==="familia";
+ if(!peer||peer===uid||!group&&!await one(db,"SELECT id FROM portal_users WHERE active=1 AND id=?",peer))fail(404,"Cuenta no disponible.");
  if(m==="GET"){
   const after=Number(params.get("after")||0),before=Number(params.get("before")||0);
   if(![after,before].every(n=>Number.isSafeInteger(n)&&n>=0))fail(400,"Página inválida.");
+  if(group){
+   const member=await one(db,"SELECT since_id FROM portal_group_members WHERE user_id=?",uid);
+   if(!member){await enroll();return {messages:[],more:false,me:uid,readers:[]};}
+   const {results}=await db.prepare(`SELECT id,sender,content,created,filename,mime,bytes,coalesce((SELECT name FROM portal_users WHERE id=sender),'Cuenta eliminada') AS author FROM portal_messages
+   WHERE recipient='familia' AND id>? AND id<? ORDER BY id ${after?"ASC":"DESC"} LIMIT 51`).bind(Math.max(after,member.since_id),before||Number.MAX_SAFE_INTEGER).all();
+   const messages=results.slice(0,50);if(!after)messages.reverse();
+   const readers=(await db.prepare("SELECT through_id AS upto,since_id AS joined FROM portal_group_members WHERE user_id<>? AND through_id>0").bind(uid).all()).results;
+   return {messages,more:results.length>50,me:uid,readers};
+  }
   const {results}=await db.prepare(`SELECT id,sender,content,created,filename,mime,bytes FROM portal_messages
     WHERE ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) AND id>? AND id<?
     ORDER BY id ${after?"ASC":"DESC"} LIMIT 51`).bind(uid,peer,peer,uid,after,before||Number.MAX_SAFE_INTEGER).all();
   const messages=results.slice(0,50);if(!after)messages.reverse();
-  return {messages,more:results.length>50};
+  const {readThrough}=await one(db,"SELECT coalesce(max(id),0) AS readThrough FROM portal_messages WHERE sender=? AND recipient=? AND seen=1",uid,peer);
+  return {messages,more:results.length>50,readThrough,me:uid};
  }
  if(m==="PATCH"){
   const {through}=await body(req);
   if(!Number.isSafeInteger(through)||through<1)fail(400,"Mensaje inválido.");
-  await run(db,"UPDATE portal_messages SET seen=1 WHERE recipient=? AND sender=? AND seen=0 AND id<=?",uid,peer,through);
+  if(group)await run(db,"UPDATE portal_group_members SET through_id=max(through_id,?) WHERE user_id=? AND EXISTS(SELECT 1 FROM portal_messages WHERE id=? AND recipient='familia' AND id>since_id)",through,uid,through);
+  else await run(db,"UPDATE portal_messages SET seen=1 WHERE recipient=? AND sender=? AND seen=0 AND id<=?",uid,peer,through);
   return {ok:true};
  }
  if(m!=="POST")fail(405,"Método no disponible.");
@@ -300,10 +377,12 @@ async function chatApi(req,env,me,path,m){
   await env.CHAT.put(key,await file.arrayBuffer());
  }
  try{
+  if(group)await run(db,"INSERT OR IGNORE INTO portal_group_members(user_id,since_id) SELECT id,(SELECT coalesce(max(id),0) FROM portal_messages WHERE recipient='familia') FROM portal_users WHERE active=1");
   const result=await run(db,`INSERT INTO portal_messages(sender,recipient,nonce,content,object_key,filename,mime,bytes,created)
-    SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),peer);
+    SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),group?uid:peer);
   if(!result.meta.changes)fail(404,"Cuenta no disponible.");
  }catch(err){if(key)await env.CHAT.delete(key).catch(()=>{});throw err;}
+ if(ctx?.waitUntil)ctx.waitUntil(notifyChat(env,uid,peer).catch(()=>{}));
  return await one(db,"SELECT id FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
 }
 
@@ -381,7 +460,7 @@ async function api(req,env,ctx){
   const sid=await sha(bearer.slice(7));
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
-  if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m);
+  if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m,ctx,sid);
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
   if(/^\/api\/pagos(?:\/[a-f0-9-]{36})?$/.test(path))return paymentsApi(req,env,me,path,m);
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);

@@ -32,3 +32,32 @@ test("contactos, texto, adjunto, grabación previa y cierre de micrófono",async
  await q("#msg-send").onclick();assert.equal(send.get("file").type,"audio/webm");
  stopped=false;await q("#msg-mic").onclick();chat.leave();assert.ok(stopped);
 });
+test("grupo, lectura solo en primer plano, presencia y avisos",async()=>{
+ let focused=false,read=0,refresh,receipt,silenced=false;
+ const nodes={},q=id=>nodes[id]??=elem();
+ function elem(){return {value:"",scrollHeight:50,clientHeight:50,scrollTop:0,isConnected:true,classList:{add(){},remove(){}},append(el){if(el?.className==="msg-receipt")receipt=el;},setAttribute(){},querySelector:q};}
+ const doc={createElement:elem,hidden:false,hasFocus:()=>focused,querySelector:id=>id.startsWith("#msg-")?q(id):null,addEventListener(){}};
+ const api={request:async(path,opts)=>{
+  if(path.startsWith("/api/chat/presencia"))return {muted:silenced=JSON.parse(opts.body).muted};
+  if(path.startsWith("/api/chat/familia")){
+   if(opts?.method==="PATCH"){read++;return {};}
+   return {me:"uno",messages:path.includes("?")?[]:[{id:1,sender:"uno",content:"Hola",created:1},{id:2,sender:"dos",author:"Ana",content:"Buenos días",created:2}],readers:focused?[{joined:0,upto:1}]:[]};
+  }
+  return {me:"uno",muted:silenced,group:{id:"familia",name:"Familia Instituto del Tórax",group:true,members:2,unread:1},contacts:[{id:"dos",name:"Ana",username:"ana",presence:"away",unread:0}]};
+ }};
+ const chat=Function("Portal","document","esc","navigator","window","setInterval",src+";return Mensajes")(api,doc,String,{},{addEventListener(){}},cb=>refresh=cb);
+ chat.start();chat.render(elem());await new Promise(setImmediate);
+ assert.match(q("#msg-list").innerHTML,/Familia Instituto del Tórax.*Ausente/);
+ q("#msg-list").onclick({target:{closest:()=>({dataset:{contact:"familia"}})}});
+ await new Promise(setImmediate);assert.equal(read,0);assert.match(receipt.textContent,/Sin leer/);
+ focused=true;refresh();await new Promise(setImmediate);
+ assert.equal(read,1);assert.match(receipt.textContent,/Leído por 1/);
+ await q("#msg-mute").onclick();assert.equal(silenced,true);assert.match(q("#msg-self").textContent,/silenciados/);
+});
+test("aviso del sistema sin contenido del mensaje",async()=>{
+ const events={};let note,task;
+ const self={addEventListener:(k,f)=>events[k]=f,registration:{showNotification:async(t,o)=>note=o}};
+ Function("self",fs.readFileSync(__dirname+"/../web/mensajes-sw.js","utf8"))(self);
+ events.push({data:"contenido sensible",waitUntil:p=>task=p});await task;
+ assert.match(note.body,/mensajes nuevos/);assert.doesNotMatch(JSON.stringify(note),/sensible/);
+});
