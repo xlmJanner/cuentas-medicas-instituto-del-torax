@@ -57,6 +57,9 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  assert.equal((await call("chat/push")).key.length,87);
  await call("chat/push",{endpoint:"https://invalid.test/"},400);
  await call("chat/push",{endpoint});
+ assert.equal((await call("chat/push/prueba",{})).accepted,true);
+ assert.equal(sent.pop().url,endpoint);
+ token=admin;assert.equal((await call("chat/push/prueba",{})).accepted,false);
  token=admin;
  assert.equal(await state(),"online");
  db.exec("UPDATE portal_presence SET activity=activity-302");
@@ -66,13 +69,14 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  const group="chat/familia";
  const form=new FormData();form.append("nonce",crypto.randomUUID());form.append("file",new Blob(["equipo"]),"foto.png");
  const g=await call(group,form);
- assert.equal(sent.length,1);assert.equal(sent[0].url,endpoint);assert.match(sent[0].opts.headers.Authorization,/^vapid t=/);assert.equal(sent[0].opts.body,undefined);
+ assert.equal(sent.length,1);assert.equal(sent[0].url,endpoint);assert.match(sent[0].opts.headers.Authorization,/^vapid t=/);assert.equal(sent[0].opts.body.byteLength,0);assert.equal(sent[0].opts.headers.Urgency,"high");
  token=a;
- assert.equal((await call("chat")).group.unread,1);
+ assert.equal((await call("chat")).group.unread,1);assert.ok((await call("chat")).group.incoming>0);
  assert.equal(await call("chat/archivo/"+g.id),"equipo");
  await call(group,{through:g.id},200,"PATCH");
  assert.equal((await call("chat")).group.unread,0);
  await call("chat/presencia",{muted:true},200,"PATCH");
+ await call("chat/push/prueba",{},409);
  token=admin;assert.equal(await state(),"muted");
  assert.equal((await call(group)).readers[0].upto,g.id);
  const {code}=await call("usuarios",{name:"Tres",username:"tres",email:"tres@demo.test",level:5});
@@ -82,7 +86,7 @@ test("Mensajes personales, adjuntos, lectura, paginación y aislamiento",async t
  token=admin;await call(group,{nonce:crypto.randomUUID(),content:"Nuevo"});
  assert.equal(sent.length,1);
  await login("tres");assert.equal((await call(group)).messages.length,1);
- token=a;assert.equal((await call("chat")).group.unread,1);
+ token=a;assert.equal((await call("chat")).group.unread,1);assert.ok((await call("chat")).group.incoming>0);
  db.prepare("UPDATE portal_users SET active=0 WHERE id=?").run(peer);
  await call(route,undefined,404);await call(route,msg,404);
 });

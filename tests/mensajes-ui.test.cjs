@@ -61,3 +61,29 @@ test("aviso del sistema sin contenido del mensaje",async()=>{
  events.push({data:"contenido sensible",waitUntil:p=>task=p});await task;
  assert.match(note.body,/mensajes nuevos/);assert.doesNotMatch(JSON.stringify(note),/sensible/);
 });
+test("Windows: prueba local y respaldo en segundo plano sin repetir avisos ni saltar No molestar",async()=>{
+ const nodes={},q=id=>nodes[id]??=elem();
+ function elem(){return {value:"",isConnected:true,setAttribute(){},querySelector:q};}
+ const doc={hidden:true,querySelector:id=>id.startsWith("#msg-")?q(id):null,addEventListener(){}};
+ let incoming=10,muted=false,tick,now=100000,listener;
+ const api={request:async(path,opts)=>{
+  if(path==="/api/chat/push/prueba")return {accepted:false};
+  if(path==="/api/chat/push")return {key:"A".repeat(87)};
+  return {me:"uno",muted,contacts:[{id:"dos",name:"Ana",username:"ana",incoming,unread:1}]};
+ }};
+ const notes=[],values=new Map();
+ const reg={pushManager:{getSubscription:async()=>null,subscribe:async()=>({endpoint:"demo"})},showNotification:async(t,o)=>notes.push(o)};
+ const nav={serviceWorker:{register:async()=>reg,ready:Promise.resolve(reg),addEventListener:(k,cb)=>listener=cb}};
+ const storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+ const Notification={permission:"granted"};
+ const chat=Function("Portal","document","esc","navigator","window","setInterval","setTimeout","Date","localStorage","Notification",src+";return Mensajes")(api,doc,String,nav,{Notification,addEventListener(){}},cb=>tick=cb,cb=>cb(),{now:()=>now},storage,Notification);
+ chat.start();chat.render(elem());await new Promise(setImmediate);
+ await q("#msg-alert").onclick();assert.equal(q("#msg-test").hidden,false);
+ await q("#msg-test").onclick();assert.equal(notes[0].tag,"torax-prueba");
+ const run=async()=>{now+=11000;tick();await new Promise(setImmediate);};
+ await run();assert.equal(notes.length,1);
+ incoming++;await run();assert.equal(notes[1].tag,"torax-chat");
+ await run();assert.equal(notes.length,2);
+ now++;listener({data:"aviso-recibido"});incoming++;await run();assert.equal(notes.length,2);
+ muted=true;incoming++;await run();assert.equal(notes.length,2);
+});
