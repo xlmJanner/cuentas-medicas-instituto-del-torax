@@ -54,10 +54,10 @@ async function body(req){
 const filesReady=env=>!!env.FILES&&/^[a-f0-9]{64}$/i.test(env.PORTAL_FILES_KEY||"");
 async function fileKey(env){return crypto.subtle.importKey("raw",Uint8Array.from(env.PORTAL_FILES_KEY.match(/../g),s=>parseInt(s,16)),"AES-GCM",false,["encrypt","decrypt"]);}
 async function readUpload(req,max){
- if(Number(req.headers.get("Content-Length"))>max)fail(413,"Archivo mayor a 30 MB.");
+ if(Number(req.headers.get("Content-Length"))>max)fail(413,"El archivo supera el tamaño permitido.");
  const reader=req.body?.getReader();if(!reader)fail(400,"Archivo vacío.");
  const parts=[];let n=0;
- while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();fail(413,"Archivo mayor a 30 MB.");}parts.push(value);}
+ while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();fail(413,"El archivo supera el tamaño permitido.");}parts.push(value);}
  if(!n)fail(400,"Archivo vacío.");const result=new Uint8Array(n);let pos=0;for(const p of parts){result.set(p,pos);pos+=p.byteLength;}return result;
 }
 async function archiveApi(req,env,me,path,m){
@@ -233,6 +233,80 @@ async function sendInvite(env,email,code){
  }catch{return false;}
 }
 
+const chatTypes=new Map(Object.entries({
+ jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",
+ mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",opus:"audio/ogg",m4a:"audio/mp4",aac:"audio/aac",weba:"audio/webm",
+ webm:"video/webm",mp4:"video/mp4",mov:"video/quicktime",
+ ...Object.fromEntries("pdf xlsx xls doc docx ppt pptx csv txt zip rar 7z xml json heic heif tsv".split(" ").map(k=>[k,"application/octet-stream"]))
+}));
+async function chatApi(req,env,me,path,m){
+ const db=env.DB,uid=me.id,params=new URL(req.url).searchParams;
+ if(path==="/api/chat"&&m==="GET"){
+  const {results}=await db.prepare(`SELECT u.id,u.name,COALESCE(u.alias,u.username) AS username,
+    (SELECT count(*) FROM portal_messages WHERE recipient=? AND sender=u.id AND seen=0) AS unread,
+    max(COALESCE((SELECT max(id) FROM portal_messages WHERE sender=u.id AND recipient=?),0),
+        COALESCE((SELECT max(id) FROM portal_messages WHERE sender=? AND recipient=u.id),0)) AS last
+    FROM portal_users u WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(uid,uid,uid,uid).all();
+  return {contacts:results};
+ }
+ const attachment=path.match(/^\/api\/chat\/archivo\/(\d+)$/);
+ if(attachment&&m==="GET"){
+  const file=await one(db,"SELECT object_key FROM portal_messages WHERE id=? AND (sender=? OR recipient=?)",Number(attachment[1]),uid,uid);
+  if(!file?.object_key)fail(404,"Adjunto no disponible.");
+  const object=await env.CHAT.get(file.object_key);
+  if(!object)fail(404,"Adjunto no disponible.");
+  return new Response(object.body,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Content-Security-Policy":"default-src 'none'"}});
+ }
+ const route=path.match(/^\/api\/chat\/(admin|[a-f0-9-]{36})$/);
+ const peer=route?.[1];
+ if(!peer||peer===uid||!await one(db,"SELECT id FROM portal_users WHERE active=1 AND id=?",peer))fail(404,"Cuenta no disponible.");
+ if(m==="GET"){
+  const after=Number(params.get("after")||0),before=Number(params.get("before")||0);
+  if(![after,before].every(n=>Number.isSafeInteger(n)&&n>=0))fail(400,"Página inválida.");
+  const {results}=await db.prepare(`SELECT id,sender,content,created,filename,mime,bytes FROM portal_messages
+    WHERE ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) AND id>? AND id<?
+    ORDER BY id ${after?"ASC":"DESC"} LIMIT 51`).bind(uid,peer,peer,uid,after,before||Number.MAX_SAFE_INTEGER).all();
+  const messages=results.slice(0,50);if(!after)messages.reverse();
+  return {messages,more:results.length>50};
+ }
+ if(m==="PATCH"){
+  const {through}=await body(req);
+  if(!Number.isSafeInteger(through)||through<1)fail(400,"Mensaje inválido.");
+  await run(db,"UPDATE portal_messages SET seen=1 WHERE recipient=? AND sender=? AND seen=0 AND id<=?",uid,peer,through);
+  return {ok:true};
+ }
+ if(m!=="POST")fail(405,"Método no disponible.");
+ const ct=req.headers.get("Content-Type")||"";
+ let content,nonce,file;
+ if(ct.startsWith("multipart/form-data")){
+  const bytes=await readUpload(req,10*1024*1024+32768);
+  const form=await new Response(bytes,{headers:{"Content-Type":ct}}).formData().catch(()=>fail(400,"Adjunto inválido."));
+  content=form.get("content")||"";nonce=form.get("nonce");file=form.get("file");
+ }else ({content,nonce}=await body(req));
+ if(typeof content!=="string"||content.length>2000||(!content.trim()&&!file)||typeof nonce!=="string"||!/^[-a-f0-9]{36}$/.test(nonce))fail(400,"Revisa el mensaje. Se admiten hasta 2.000 caracteres.");
+ const previous=await one(db,"SELECT id,recipient FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
+ if(previous){if(previous.recipient!==peer)fail(409,"Reintenta el envío.");return {id:previous.id};}
+ if((await one(db,"SELECT COUNT(*) AS n FROM portal_messages WHERE sender=? AND created>?",uid,now()-60)).n>=60)fail(429,"Espera un minuto para enviar más mensajes.");
+ let key=null,name=null,mime=null,size=0;
+ if(file){
+  if(!file.size||file.size>10*1024*1024)fail(413,"El adjunto debe tener contenido y no superar 10 MB.");
+  name=file.name.replace(/[\\/\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,"_").slice(-160);
+  const ext=name.split(".").pop().toLowerCase();mime=chatTypes.get(ext);
+  if(!mime||!name.includes("."))fail(415,"Formato de archivo no admitido.");
+  if(ext==="webm"&&file.type.startsWith("audio/"))mime="audio/webm";
+  if(ext==="mp4"&&file.type.startsWith("audio/"))mime="audio/mp4";
+  if(!env.CHAT)fail(503,"Adjuntos temporalmente no disponibles.");
+  size=file.size;key="private/"+crypto.randomUUID();
+  await env.CHAT.put(key,await file.arrayBuffer());
+ }
+ try{
+  const result=await run(db,`INSERT INTO portal_messages(sender,recipient,nonce,content,object_key,filename,mime,bytes,created)
+    SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),peer);
+  if(!result.meta.changes)fail(404,"Cuenta no disponible.");
+ }catch(err){if(key)await env.CHAT.delete(key).catch(()=>{});throw err;}
+ return await one(db,"SELECT id FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
+}
+
 async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
   if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
@@ -307,6 +381,7 @@ async function api(req,env,ctx){
   const sid=await sha(bearer.slice(7));
   const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
+  if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m);
   if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
   if(/^\/api\/pagos(?:\/[a-f0-9-]{36})?$/.test(path))return paymentsApi(req,env,me,path,m);
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);
