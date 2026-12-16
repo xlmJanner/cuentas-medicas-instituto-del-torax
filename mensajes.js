@@ -20,37 +20,81 @@ const Mensajes=(()=>{
  const update=(path,data,method="POST")=>request(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  let muted=false,owner="",activity=Date.now(),lastPing=0,enabled=false,busy=false,notice="",restored=false;
  const pref="torax-chat-push";
+ let currentReg=null,highWater=null,lastPush=0,testing=false,remote=false;
+ const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
+ async function localAlert(test=false){
+  if(!enabled||muted||!currentReg||window.Notification?.permission!=="granted")return false;
+  const options={body:test?"Prueba de notificaciones de Mensajes.":"Tienes mensajes nuevos en el chat del equipo.",tag:test?"torax-prueba":"torax-chat",renotify:true,silent:false,icon:"./marca.svg"};
+  try{await currentReg.showNotification("Cuentas Médicas",options);}
+  catch{new Notification("Cuentas Médicas",options);}
+  return true;
+ }
+ function checkIncoming(){
+  const latest=contacts.reduce((n,c)=>Math.max(n,Number(c.incoming)||0),0);
+  const previous=highWater;
+  highWater=Math.max(previous||0,latest);
+  const since=lastList;
+  if(previous===null||latest<=previous||muted||!enabled||!since)return;
+  setTimeout(async()=>{
+   if(muted||!enabled||lastPush>=since||!contacts.some(c=>c.incoming===latest))return;
+   try{
+    const key=pref+"-seen-"+owner;
+    if(Number(localStorage.getItem(key))>=latest)return;
+    if(await localAlert())localStorage.setItem(key,String(latest));
+   }catch{notice="No se pudo mostrar el aviso. Revisa los permisos de Windows.";controls();}
+  },1500);
+ }
+ async function testAlert(){
+  if(busy||testing||muted||!enabled)return;
+  testing=true;notice="Probando aviso del sistema…";controls();
+  const start=Date.now();
+  try{
+   let accepted=false;
+   if(remote){
+    try{accepted=(await update("/push/prueba",{})).accepted;}catch{}
+    if(accepted)for(let i=0;i<24&&lastPush<start;i++)await wait(250);
+   }
+   if(lastPush>=start)notice="El navegador recibió el aviso. Si no lo ves, revisa las notificaciones de Windows.";
+   else if(await localAlert(true))notice="Prueba local enviada. No se confirmó la recepción con la página cerrada.";
+   else notice="Revisa el permiso de notificaciones del navegador.";
+  }catch{notice="No se pudo mostrar la prueba. Revisa el permiso de notificaciones.";}
+  finally{testing=false;controls();}
+ }
  function controls(){
   const b=document.querySelector("#msg-alert"),d=document.querySelector("#msg-mute");
   if(!b||!d)return;
-  b.disabled=d.disabled=busy||!owner;
+  b.disabled=d.disabled=busy||testing||!owner;
+  const test=document.querySelector("#msg-test");
+  if(test){test.hidden=!enabled;test.disabled=busy||testing||muted;}
   b.textContent=enabled?"Desactivar avisos":"Activar avisos";
   d.setAttribute("aria-pressed",String(muted));
   d.textContent=muted?"✓ No molestar":"No molestar";
   const s=document.querySelector("#msg-self");
-  s.textContent=notice||(muted?"Avisos silenciados":(Date.now()-activity>=300000?"Ausente":"En línea")+(enabled?" · Avisos activos":""));
+  s.textContent=notice||(muted?"Avisos silenciados":(Date.now()-activity>=300000?"Ausente":"En línea")+(enabled?(remote?" · Avisos activos":" · Avisos con la página abierta"):""));
  }
  async function subscribe(remove=false){
   if(busy)return;
   busy=true;notice="";controls();
   try{
-   if(!navigator.serviceWorker||!window.PushManager||!window.Notification)throw Error("Avisos no disponibles. En iPhone, abre la aplicación desde la pantalla de inicio.");
-   if(!remove&&await Notification.requestPermission()!=="granted")throw Error("Permite los avisos en la configuración del navegador.");
+   if(!navigator.serviceWorker||!window.Notification)throw Error("Avisos no disponibles. En iPhone, abre la aplicación desde la pantalla de inicio.");
+   if(!remove&&Notification.permission!=="granted"&&await Notification.requestPermission()!=="granted")throw Error("Permite los avisos en la configuración del navegador.");
    await navigator.serviceWorker.register("./mensajes-sw.js");
    const reg=await navigator.serviceWorker.ready;
-   let sub=await reg.pushManager.getSubscription();
+   currentReg=reg;
+   if(!remove){enabled=true;localStorage.setItem(pref,owner);}
+   let sub=await reg.pushManager?.getSubscription();
    if(remove){
     if(sub){await update("/push",{endpoint:sub.endpoint},"DELETE");await sub.unsubscribe();}
-    enabled=false;localStorage.removeItem(pref);
+    enabled=false;remote=false;localStorage.removeItem(pref);
    }else{
     const {key}=await request("/push");
     const bytes=Uint8Array.from(atob(key.replaceAll("-","+").replaceAll("_","/").padEnd(Math.ceil(key.length/4)*4,"=")),c=>c.charCodeAt(0));
     if(sub&&new Uint8Array(sub.options.applicationServerKey).join()!==bytes.join()){await sub.unsubscribe();sub=null;}
     sub||=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
     await update("/push",{endpoint:sub.endpoint});
-    enabled=true;localStorage.setItem(pref,owner);
+    remote=true;
    }
-  }catch(e){notice=e.name==="Error"?e.message:"No se pudieron configurar los avisos. Revisa los permisos.";}
+  }catch(e){notice=enabled&&!remove?"Solo avisos con la página abierta. Prueba los avisos o vuelve a activarlos.":e.name==="Error"?e.message:"No se pudieron configurar los avisos. Revisa los permisos.";}
   finally{busy=false;controls();}
  }
  async function mute(){
@@ -80,13 +124,14 @@ const Mensajes=(()=>{
     restored=true;
     try{if(localStorage.getItem(pref)===owner&&window.Notification?.permission==="granted")subscribe();}catch{}
    }
-   controls();error="";lastList=Date.now();showBadge();
+   if(enabled&&window.Notification?.permission!=="granted"){enabled=remote=false;notice="Permite las notificaciones en el navegador.";}
+   checkIncoming();controls();error="";lastList=Date.now();showBadge();
   }catch(e){error=e.message;}
   finally{pending=false;ui?.list();}
  }
  function tick(){
-  if(document.hidden){if(Date.now()-lastPing>=30000)directory();return;}
-  if(Date.now()-lastList>(ui?9000:29000))directory();
+  if(document.hidden){if(Date.now()-lastList>=(enabled&&!muted?9000:30000))directory();return;}
+  if(Date.now()-lastList>(ui||enabled?9000:29000))directory();
   ui?.refresh();
  }
  function start(){
@@ -94,14 +139,14 @@ const Mensajes=(()=>{
   setInterval(tick,5000);document.addEventListener("visibilitychange",tick);
   const awake=()=>{const away=Date.now()-activity>=300000;activity=Date.now();if(away){lastPing=0;directory();}};
   for(const event of ["pointerdown","keydown","pointermove","scroll","focus","touchstart"])window.addEventListener(event,awake,{passive:true,capture:true});
-  navigator.serviceWorker?.addEventListener("message",e=>{if(e.data==="abrir-mensajes")location.hash="mensajes";});
+  navigator.serviceWorker?.addEventListener("message",e=>{if(e.data==="aviso-recibido")lastPush=Date.now();if(e.data==="abrir-mensajes")location.hash="mensajes";});
   window.addEventListener("focus",tick);
   window.addEventListener("pagehide",e=>{if(!e.persisted)leave();});directory();
  }
  function leave(){ui?.dispose();ui=null;}
  function render(root){
   leave();
-  root.innerHTML='<section class="msg panel"><div class="msg-directory"><h1>Mensajes</h1><div class="msg-controls"><button type="button" id="msg-mute" aria-pressed="false">No molestar</button><button type="button" id="msg-alert">Activar avisos</button></div><small role="status" id="msg-self"></small><input type="search" class="input" id="msg-search" placeholder="Buscar compañero" aria-label="Buscar compañero"><div id="msg-info" role="status"></div><div id="msg-list"></div></div><section class="msg-thread" aria-label="Conversación"><div class="msg-empty">'+icon("bubble")+'<h2>Conversaciones del equipo</h2><p>Elige el grupo o inicia una conversación privada.</p></div></section></section>';
+  root.innerHTML='<section class="msg panel"><div class="msg-directory"><h1>Mensajes</h1><div class="msg-controls"><button type="button" id="msg-mute" aria-pressed="false">No molestar</button><button type="button" id="msg-alert">Activar avisos</button><button type="button" id="msg-test" hidden>Probar aviso</button></div><small role="status" id="msg-self"></small><input type="search" class="input" id="msg-search" placeholder="Buscar compañero" aria-label="Buscar compañero"><div id="msg-info" role="status"></div><div id="msg-list"></div></div><section class="msg-thread" aria-label="Conversación"><div class="msg-empty">'+icon("bubble")+'<h2>Conversaciones del equipo</h2><p>Elige el grupo o inicia una conversación privada.</p></div></section></section>';
   const q=id=>root.querySelector("#msg-"+id),box=root.querySelector(".msg"),thread=box.querySelector(".msg-thread"),empty=thread.innerHTML;
   let session=null,signature="";
   function close(){
@@ -277,7 +322,7 @@ const Mensajes=(()=>{
    q("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!matchMedia("(pointer:coarse)").matches){e.preventDefault();send(s);}};
    list();refresh();
   }
-  q("mute").onclick=mute;q("alert").onclick=()=>subscribe(enabled);controls();
+  q("test").onclick=testAlert;q("mute").onclick=mute;q("alert").onclick=()=>subscribe(enabled);controls();
   q("search").oninput=list;
   q("list").onclick=e=>{const b=e.target.closest("[data-contact]"),u=contacts.find(c=>c.id===b?.dataset.contact);if(u)open(u);};
   ui={list,refresh,dispose:close};list();directory();
