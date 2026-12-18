@@ -63,3 +63,16 @@ En la rama fuentes ejecuta `node scripts/compilar.mjs && node --test tests/*`. E
 El espacio de trabajo comienza sin bases de demostración. El Centro de ayuda reúne instrucciones por nivel sin importar archivos. Se conservan los originales reales guardados en el archivo privado y no se restauran automáticamente en las ranuras de trabajo.
 
 La fuente del Worker en `fuentes/server/cuentas.mjs` amplía las consultas de pagos, pendientes y plantillas a los niveles 1–4. La edición sigue restringida al propietario y al nivel autorizado; los recordatorios son personales. Los niveles 2–4 consultan el historial operativo compartido y el nivel 1 conserva el historial administrativo completo. No se modifican ni eliminan los registros existentes. Las nuevas facturas no pueden duplicar una ya registrada por otro usuario. Si el Worker anterior sigue desplegado, las consultas siguen siendo individuales; es necesario actualizar el Worker por separado y verificar con cuentas ficticias de distintos niveles antes de trabajar con datos reales.
+
+
+## Guía de facturación · Resolución 948 de 2026
+
+En Espacio de trabajo → Guía de facturación se pueden consultar los 17 códigos
+de cobertura, las modalidades de pago, los tipos de usuario, los conceptos de
+recaudo y la matriz de cruces, filtrando por cobertura o tipo de usuario. Está
+disponible para todos los usuarios autenticados y permite descargar el PDF de
+referencia. La guía es de solo lectura; no modifica archivos, facturas, permisos
+ni módulos en pausa. Se señalan las marcas ambiguas de recaudo de las filas 16 y
+17 del documento técnico suministrado, sin convertirlas en reglas automáticas.
+
+Pruebas: `node --test tests/guia-facturacion.test.cjs`.

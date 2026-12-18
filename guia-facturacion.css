@@ -1,0 +1,19 @@
+/* Guía de facturación: solo afecta el nuevo módulo. */
+.guide948-panel{padding:16px;overflow:hidden}
+.guide948-panel .section-heading{margin-bottom:12px}
+.guide948-filters{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:end;gap:12px;margin-bottom:8px}
+.guide948-filters .field{min-width:0;margin:0}
+.guide948-scroll{border:1px solid var(--line);border-radius:9px}
+.guide948-table{white-space:normal}
+.guide948-table th,.guide948-table td{vertical-align:top;white-space:normal;line-height:1.4;padding:10px 12px}
+.guide948-table tbody th{background:inherit;color:var(--ink);font-size:.85rem;border-bottom:1px solid var(--line)}
+.guide948-table tbody tr:nth-child(even){background:#f7fafc}
+.guide948-table tbody tr.guide948-key{background:#e8f2fa}
+.guide948-wide{min-width:610px}
+.guide948-catalogs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.guide948-catalog:last-child{grid-column:1/-1}
+.guide948-catalog h3{margin:0 0 9px;font-size:.95rem;color:var(--ink)}
+.guide948-panel .note p{margin:6px 0 0;line-height:1.45}
+.guide948-sources{color:var(--muted);font-size:.82rem;line-height:1.5;margin-bottom:20px}
+.guide948-sources a{color:var(--primary);text-decoration:underline}
+@media(max-width:720px){.guide948-filters,.guide948-catalogs{grid-template-columns:1fr}.guide948-panel{padding:12px}.guide948-filters .btn{justify-self:start}.guide948-wide{min-width:550px}}
