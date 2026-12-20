@@ -19,7 +19,7 @@ const Informes=(()=>{
   }
   return [...lines,line];
  }
- function build(title,headers,widths,rows,summary=""){
+ function build(title,headers,widths,rows,summary="",author=""){
   const pages=[],stamp=new Date().toLocaleString("es-CO",{timeZone:"America/Bogota"});
   let body="",y=0;
   const rect=(top,h,color)=>{body+=color+" rg 31 "+(595-top-h)+" 780 "+h+" re f\n";};
@@ -27,17 +27,23 @@ const Informes=(()=>{
    body+="BT /"+(bold?"B":"R")+" "+size+" Tf "+color+" rg "+x+" "+(595-top)+" Td <"+hex(s)+"> Tj ET\n";
   };
   function begin(){
-   body="";rect(23,4,".02 .39 .77");
-   label(31,45,"INSTITUTO DEL TÓRAX    /    CUENTAS MÉDICAS",9,true,".04 .34 .63");
-   label(31,69,title,18,true);label(610,45,stamp+"  ·  Colombia",9);
-   label(31,88,rows.length+" registros de la vista seleccionada"+(summary?"    |    "+summary:""),9);
-   rect(99,32,".05 .23 .44");let x=31;
-   headers.forEach((h,i)=>{wrap(h,widths[i]).forEach((s,j)=>label(x+5,112+j*10,s,8,true,"1 1 1"));x+=widths[i];});
-   y=131;
+   body="";rect(20,63,".035 .16 .32");rect(83,3,".04 .72 .70");
+   label(46,41,"INSTITUTO DEL TÓRAX S.A.S.    /    CUENTAS MÉDICAS",9,true,".58 .88 1");
+   label(46,69,title,20,true,"1 1 1");
+   label(600,41,"FECHA DE EXPORTACIÓN",8,true,".58 .88 1");
+   label(600,63,stamp+"  ·  Colombia",10,false,"1 1 1");
+   rect(92,28,".90 .95 .99");
+   label(44,110,rows.length+" registros",10,true,".035 .26 .52");
+   label(164,110,summary,10,true,".02 .34 .34");
+   rect(128,32,".05 .28 .52");let x=31;
+   headers.forEach((h,i)=>{wrap(h,widths[i]).forEach((s,j)=>label(x+5,141+j*10,s,8,true,"1 1 1"));x+=widths[i];});
+   y=160;
   }
   function finish(){
-   rect(555,1,".78 .85 .95");label(31,572,"Uso interno    ·    Instituto del Tórax",8);
-   label(740,572,"Página "+(pages.length+1),9,true);
+   rect(551,1,".65 .79 .91");
+   label(31,569,"Exportado por "+author,9,true,".04 .26 .47");
+   label(630,569,"Uso interno",8);
+   label(740,569,"Página "+(pages.length+1),9,true);
    pages.push(body);
   }
   begin();
@@ -46,7 +52,7 @@ const Informes=(()=>{
    if(y+height>549){finish();begin();}
    rect(y,height,n%2?".94 .97 1":"1 1 1");
    let x=31;
-   cells.forEach((lines,i)=>{lines.forEach((s,j)=>label(x+5,y+15+j*11,s));x+=widths[i];});
+   cells.forEach((lines,i)=>{lines.forEach((s,j)=>label(x+5,y+15+j*11,s,8,i===1||headers[i]==="Neto",s==="Pendiente"?".68 .12 .18":headers[i]==="Pago"?".02 .39 .29":".07 .17 .30"));x+=widths[i];});
    y+=height;
   });
   finish();
@@ -60,7 +66,7 @@ const Informes=(()=>{
  async function save(title,headers,widths,rows,summary){
   if(!Portal.canExport||!rows.length||!await Portal.authorize("exportacion"))return;
   try{
-   const blob=new Blob([build(title,headers,widths,rows,summary)],{type:"application/pdf"});
+   const blob=new Blob([build(title,headers,widths,rows,summary,Portal.name)],{type:"application/pdf"});
    const url=URL.createObjectURL(blob),a=document.createElement("a");
    a.download=title.replaceAll(" ","_")+".pdf";a.href=url;document.body.append(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),30000);Productivity.record("Exportación",rows.length);
