@@ -30,8 +30,6 @@ const ControlPagos=(()=>{
   box.className="payments";
   root.replaceChildren(box);
   box.innerHTML=`<section class="section panel form-card">
-   <h2>Control de pagos · Instituto del Tórax S.A.S.</h2>
-   <p class="note" id="pay-store"></p>
    ${write?`<form><fieldset disabled>
     <h3 id="pay-title">Registrar factura</h3>
     <p class="note">Usa pesos colombianos enteros. Se descuenta el 2 % del total, redondeado al peso. Puedes ajustar la retención. Deja la fecha de pago vacía si está pendiente. Evita datos de pacientes.</p>
@@ -94,7 +92,6 @@ const ControlPagos=(()=>{
     const result=await api("/api/pagos");
     if(!Array.isArray(result.payments))throw Error("Respuesta de pagos inválida.");
     rows=result.payments;ready=true;
-    q("#pay-store").textContent=Registro.status("pagos");
     refresh();message("");
    }catch(e){ready=false;message("No se pudo actualizar. "+e.message,true);}
    finally{lock(false);}

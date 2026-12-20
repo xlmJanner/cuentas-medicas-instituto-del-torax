@@ -27,7 +27,7 @@ function view() {
   if(requested==="guia-facturacion")return "guia-facturacion";
   if(requested==="usuarios" && Portal.canManage)return "usuarios";
   if(requested==="asistencia"&&Portal.canCross)return "asistencia";
-  if(requested==="multicruce" && Portal.canCross)return "multicruce";
+  if(requested==="multicruce" && Portal.canCross)return "cruce";
 
   if(requested==="duplicados" && Portal.canExport)return "duplicados";
   if(requested==="cruce"&&Portal.canCross)return "cruce";
@@ -37,7 +37,7 @@ function view() {
 
 // Las rutas anteriores siguen funcionando; cada familia tiene un único acceso lateral.
 const moduleGroups=[
- {id:"cruce",title:"Cruce de bases",tabs:[["cruce","Cruce de 2 bases"],["multicruce","Cruce múltiple (2 a 8)"],["asistencia","Hipertensión y diabetes"]]},
+ {id:"cruce",title:"CRUCE DE BASES",tabs:[["cruce","CRUCE DE BASES"],["asistencia","HIPERTENSIÓN Y DIABETES"]]},
  {id:"excel",title:"Herramientas de Excel",tabs:[["excel","Herramientas"],["validacion","Validación de bases"]]},
  {id:"glosas",title:"Glosas y devoluciones",tabs:[["glosas","Glosas"],["devoluciones","Devoluciones"]]}
 ];
@@ -49,7 +49,7 @@ function moduleTabs(v){
 
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
-const workNav=[["guia-facturacion","Guía de facturación","book"],...(Portal.canCross?[["cruce","Cruce de bases","merge"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"]]:[])];
+const workNav=[["guia-facturacion","Guía de facturación","book"],...(Portal.canCross?[["cruce","CRUCE DE BASES","merge"]]:[]),...(Portal.canExport?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.canCross?[["excel","Herramientas de Excel","sheet"]]:[])];
 
 const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
@@ -70,7 +70,7 @@ if(Portal.canExport){
 $(".brand").href=navHash(Portal.start);
 }
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={"guia-facturacion":"Guía de facturación",mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),multicruce:"Cruce múltiple",cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={"guia-facturacion":"Guía de facturación",mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),cruce:"CRUCE DE BASES",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
@@ -100,7 +100,7 @@ function cards(){
 function renderHelp(){
  const sections=[["Cargar archivos","Selecciona una base vacía, arrastra o elige un archivo XLSX, CSV, TSV o TXT. Revisa hoja y encabezados antes de importar. No se cargan ejemplos. Los originales guardados están en el archivo compartido, si el servidor lo tiene habilitado."]];
  sections.push(["Mensajes","Busca un compañero activo y selecciona su nombre. Puedes enviar texto, adjuntar un archivo de hasta 10 MB o grabar una nota de voz de hasta tres minutos. Detén la grabación y revisa el audio antes de enviarlo. Evita compartir información de pacientes."],["Pendientes y recordatorios","En Pendientes puedes crear, editar y completar tareas. Los avisos se muestran dentro del portal solo el día del recordatorio, según la hora de Colombia. Las tareas vencidas continúan en Pendientes."]);
- if(Portal.canCross)sections.push(["Cruce de bases y cruce múltiple","Carga de dos a ocho bases según el módulo. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Historial de actividades","Revisa las actividades según tu permiso."]);
+ if(Portal.canCross)sections.push(["CRUCE DE BASES","Comienza con dos bases y pulsa Añadir Base para comparar hasta ocho. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Historial de actividades","Revisa las actividades según tu permiso."]);
  if(Portal.canExport)sections.push(["Quitar duplicados y exportar","Elige la clave y qué registro conservar. Revisa las filas retiradas, confirma y descarga una copia. Puedes deshacer la limpieza en la sesión."]);
  if(Portal.canManage)sections.push(["Usuarios y permisos","Administra las cuentas de acuerdo con tu nivel. No compartas credenciales. Los usuarios solo acceden a las funciones autorizadas."]);
 
@@ -114,13 +114,14 @@ function render(){
  if(v==="ayuda"){renderHelp();return;}
  if(v==="guia-facturacion"){GuiaFacturacion.render($("#page"));return;}
  if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(heading)+'</h1><p>Gestión de cuentas médicas</p></div></section>'+moduleTabs(v)+'<div id="work"></div>';Workspace.render($("#work"),v);return;}
- const desc={asistencia:"Cruza las marcas de hipertensión y diabetes con las atenciones para revisar la asistencia a citas.",multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara la facturación del Instituto del Tórax con el reporte de la EPS.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
+ const desc={asistencia:"Cruza las marcas de hipertensión y diabetes con las atenciones para revisar la asistencia a citas.",multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara dos archivos o pulsa Añadir Base para cruzar hasta ocho.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};
  $("#page").innerHTML='<section class="hero"><div class="hero-copy">'+(v!=="usuarios" && v!=="multicruce" && v!=="asistencia" && sample()?'<span class="demo-tag">'+ic("flask")+'Datos de ejemplo</span>':'')+'<h1>'+esc(heading)+'</h1><p>'+desc[v]+'</p></div>'+art()+'</section>'+moduleTabs(v)+'<div id="work"></div>';
  if(v==="usuarios"){Users.render();return;}
  if(v==="asistencia"){Asistencia.render($("#work"));return;}
- if(v==="multicruce"){Multi.render($("#work"));return;}
+ if(v==="cruce"&&Multi.expanded()){Multi.render($("#work"));return;}
 
- $("#work").innerHTML='<section class="section"><div class="section-heading"><h2>Bases de datos</h2>'+ (v==="cruce"?btn("config","Configurar cruce","settings","btn",!bases.every(Boolean)):btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
+ $("#work").innerHTML='<section class="section"><div class="section-heading" style="flex-wrap:wrap;gap:12px"><h2>Bases de datos</h2>'+ (v==="cruce"?'<div class="actions" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="more-base">Añadir Base</button>'+btn("config","Configurar cruce","settings","btn",!bases.every(Boolean))+'</div>':btn("clear","Vaciar sesión","trash"))+'</div>'+cards()+'</section>';
+ if(v==="cruce")$("#more-base").onclick=()=>Multi.expand(bases,cfg,()=>{bases=[null,null];reset();render();});
  if(Portal.canCross)Archive.mount($("#work"),file=>pick(file,Number($("#upload-target").value)));
  if(v==="duplicados"){$("#work").insertAdjacentHTML("beforeend",'<div class="note">'+ic("info")+'Selecciona o carga una base y pulsa Quitar duplicados. Puedes conservar el primer o último registro, deshacer la limpieza y exportar el resultado.</div>');baseTable();return;}
  $("#work").insertAdjacentHTML("beforeend",'<div class="run-row"><span class="key-hint">'+ic("key")+'<span>'+(cfg.keys.length?'Clave de cruce · '+esc(cfg.keys.map(p=>bases[0].headers[p.a]).join(" + ")):"Selecciona tus bases y sus columnas de identificación.")+'</span></span>'+btn("run","Ejecutar cruce","play","btn primary",!bases.every(Boolean))+'</div><section class="section"><div class="section-heading"><h2>Resultados del cruce</h2>'+btn("export","Exportar","download","btn",!groups)+'</div><div id="result"></div></section>');
@@ -281,4 +282,3 @@ document.addEventListener("dragleave",e=>{const zone=e.target.closest("[data-dro
 document.addEventListener("drop",e=>{const zone=e.target.closest("[data-drop],[data-drop-selected],[data-file-zone]");if(!zone)return;e.preventDefault();zone.classList.remove("drag");const files=e.dataTransfer.files;if(!files.length)return;if(zone.hasAttribute("data-file-zone")){const input=zone.querySelector('input[type="file"]');if(!input||input.disabled)return;try{const transfer=new DataTransfer();for(const file of Array.from(files).slice(0,input.multiple?files.length:1))transfer.items.add(file);input.files=transfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));}catch{notify("Selecciona el archivo mediante el botón de carga.");}return;}if(files.length>1)notify("Se cargará el primer archivo en la base seleccionada.");pick(files[0],zone.hasAttribute("data-drop-selected")?Number($("#upload-target").value):Number(zone.dataset.drop));});
 function menu(open){$("#sidebar").classList.toggle("open",open);$("#scrim").hidden=!open;$("#menu").setAttribute("aria-expanded",String(open));}
 $("#menu").onclick=()=>menu($("#scrim").hidden);$("#scrim").onclick=()=>menu(false);$("#sidebar").onclick=e=>{if(e.target.closest("a,button"))menu(false);};$("#modal").addEventListener("close",()=>{pending=null;dedupPlan=null;importSeq++;});window.addEventListener("hashchange",()=>{menu(false);if(view()==="duplicados"){if(!bases[baseSide]&&bases[1-baseSide])baseSide=1-baseSide;resetRaw(baseSide);}render();window.scrollTo(0,0);});render();
-
