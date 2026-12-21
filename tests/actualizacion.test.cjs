@@ -1,26 +1,62 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
 const read=f=>fs.readFileSync(path.join(__dirname,"..","web",f),"utf8");
 const E=require("../web/engine.js");
-const {G,P,D}=Function("MedEngine",["gestion.js","portal.js","datos.js"].map(read).join("\n")+";return {G:Gestion,P:Mejoras,D:Datos}")(E);
+const {G,D}=Function("MedEngine",["gestion.js","datos.js"].map(read).join("\n")+";return {G:Gestion,D:Datos}")(E);
 const bill={invoice:"F1",description:"muestra",date:"2026-01-02",total:1000,advance:10,energy:0,tax:20,dispute:10,paid:""};
-test("Neto, abono parcial, saldo, revisión, vencimiento y valores históricos",()=>{
+test("Estados simplificados, vencimiento y conservación de pagos anteriores",()=>{
  assert.equal(G.net(bill),960);
  const part={...bill,entries:[{date:"2026-02-03",amount:500}]};
- assert.equal(G.status(part),"Pago parcial");assert.equal(G.balance(part),460);
+ assert.equal(G.status(part),"Pendiente");assert.equal(G.balance(part),460);
  assert.equal(G.status({...part,due:"2026-01-03"}),"Vencida");
- assert.equal(G.status({...part,review:true}),"En revisión");
+ assert.equal(G.status({...part,review:true}),"Pendiente");
  const old={...bill,paid:"2026-03-05"};
  assert.equal(G.received(old),960);
  assert.equal(G.balance(old),0);
- const extra={...bill,entries:[{amount:1000,date:"2026-02-11"}]};
- assert.equal(G.status(extra),"En revisión");assert.equal(G.balance(extra),0);assert.equal(G.delta(extra),-40);
- const rows=[part,old,{...part,description:"⟦Papelera⟧ registro"}];
- assert.equal(P.report(rows,"2026-02").cash,500n);assert.equal(P.report(rows,"2026-01").count,2);
- assert.equal(P.report(rows,"").cash,1460n);assert.equal(P.report(rows,"").balance,460n);
+ const extra={...bill,review:true,paid:"2026-02-11",entries:[{amount:1000,date:"2026-02-11"}]};
+ assert.equal(G.status(extra),"Pagada");assert.equal(G.paymentText(extra),"2026-02-11");assert.equal(G.balance(extra),0);assert.equal(G.delta(extra),-40);
+ assert.equal(G.sum([part,old,bill],G.received),1460n);
+ assert.equal(G.sum([part,old],G.balance),460n);
+});
+test("Inicio solo consulta tareas y mensajes, incluso al actualizar",async()=>{
+ const paths=[],nodes={},q=s=>nodes[s]??={querySelector:()=>({})};
+ const root={querySelector:q,isConnected:true};
+ let tick;
+ const api={chat:true,level:1,request:async p=>{paths.push(p);return {tasks:[{due:"2024-01-01"}],unread:5};}};
+ const home=Function("Portal","document","setInterval",read("gestion.js")+";"+read("portal.js")+";return Mejoras")(api,{querySelectorAll:()=>[],hidden:false},fn=>tick=fn);
+ home.dashboard(root);await new Promise(setImmediate);tick();await new Promise(setImmediate);
+ assert.deepEqual(paths,["/api/pendientes","/api/chat?resumen=1","/api/pendientes"]);
+ assert.doesNotMatch(root.innerHTML,/Facturación y recaudo|Últimos seis meses|totals/);
+ assert.equal(q("#late-count").textContent,1);
+ assert.equal(q("#unread-count").textContent,5);
+});
+test("Configuración conserva el tema por usuario y abre Seguridad",async()=>{
+ const nodes={},db=new Map(),classes=new Set();
+ const q=k=>nodes[k]??={setAttribute(n,v){this[n]=v},getAttribute(n){return this[n]}};
+ const doc={body:{dataset:{uid:"ana"}},querySelector:q,documentElement:{classList:{toggle(name,v){if(v)classes.add(name);else classes.delete(name)}}}};
+ const storage={getItem:k=>db.get(k)||null,setItem:(k,v)=>db.set(k,v)};
+ let modalTitle,url;
+ const actions=Function("document","localStorage","ic","modal","Portal","$","options","table",read("gestion.js")+";"+read("portal.js")+";return Mejoras")(doc,storage,String,name=>modalTitle=name,{request:async p=>{url=p;return {idle:15,sessions:[]}}},q,()=>"",()=>"");
+ const root={querySelector:q};actions.settings(root);assert.equal(q("#night")["aria-checked"],"false");
+ q("#night").onclick();assert.ok(classes.has("dark"));assert.equal(db.get("cm.ana.dark"),"true");
+ doc.body.dataset.uid="otro";actions.settings(root);assert.ok(!classes.has("dark"));
+ doc.body.dataset.uid="ana";actions.settings(root);assert.equal(q("#night")["aria-checked"],"true");
+ await q("#sec").onclick();assert.equal(modalTitle,"Seguridad");assert.equal(url,"/api/seguridad");assert.match(q("#security").innerHTML,/Mis sesiones/);
+ assert.match(read("app.js"),/navItem\("configuracion","Configuración"/);
+ assert.match(read("workspace.js"),/if\(k==="configuracion"\)return Mejoras.settings/);
+});
+test("Solo las tablas de la guía se pueden ampliar y el calendario se retiró de las tareas",()=>{
+ const portal=read("portal.js"),guide=read("guia-facturacion.js");
+ assert.match(guide,/class="tbl-wrap guide948-scroll"/);
+ assert.match(guide,/class="hero guide948-header"/);
+ assert.match(portal,/if\(wrap.classList.contains\("guide948-scroll"\)\)\{[^}]*className="expand-table"/);
+ assert.doesNotMatch(read("productividad.js"),/task-(?:cal|month|rate)|Calendario y cumplimiento mensual/);
+ assert.match(read("productividad.js"),/id="task-day"/);
+ assert.match(read("productividad.js"),/Cada mes/);
 });
 test("Importación en pesos colombianos, encabezados y validación por fila",()=>{
  const h=["Factura","Fecha factura","Valor total","Anticipos / copagos","Retención 2 %","Abonos"],row=["a-35","06/01/2026","$ 1.000","100","","2026-01-06:500|2026-01-08:380"];
  const [p]=G.parseRows([h,row],[]);assert.equal(G.net(p),880);assert.equal(G.received(p),880);
+ const updated=[...h];updated[5]="Pagos registrados";assert.deepEqual(G.parseRows([updated,row],[]),[p]);
  assert.throws(()=>G.parseRows([h,row,row],[]),/Fila 3/);
  assert.throws(()=>G.parseRows([h,row],[p]),/repetida/);
  assert.throws(()=>G.parseRows([h,["AA","30/02/2026",1]],[]),/Fecha/);

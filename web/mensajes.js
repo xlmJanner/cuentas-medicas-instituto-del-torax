@@ -19,20 +19,29 @@ const Mensajes=(()=>{
  const state=u=>u?.group?u.members+" integrantes":labels[u?.presence]||"Desconectado";
  const update=(path,data,method="POST")=>request(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  let muted=false,owner="",activity=Date.now(),lastPing=0,busy=false,notice="";
+ let presenceVersion=0,requested=null;
  function controls(){
-  const d=document.querySelector("#msg-mute");
-  if(!d)return;
-  d.disabled=busy||!owner;
-  d.setAttribute("aria-pressed",String(muted));
-  d.textContent=muted?"✓ No molestar":"No molestar";
-  document.querySelector("#msg-self").textContent=notice||(muted?"Estado · No molestar":Date.now()-activity>=300000?"Ausente":"En línea");
+  const self=document.querySelector("#msg-self");
+  if(!self)return;
+  const value=requested??(muted?"muted":"online");
+  if(self.value!==value)self.value=value;
+  self.disabled=busy||!owner;
+  self.setAttribute("aria-busy",String(busy));
+  const away=value==="online"&&Date.now()-activity>=300000;
+  document.querySelector("#msg-presence").className="msg-presence "+(away?"away":value);
+  document.querySelector("#msg-notice").textContent=notice||(away?"Ausente por inactividad":"");
  }
- async function mute(){
-  if(busy)return;
-  busy=true;notice="";controls();
-  try{muted=(await update("/presencia",{muted:!muted},"PATCH")).muted;}
-  catch(e){notice=e.message;}
-  finally{busy=false;controls();directory();}
+ async function setPresence(value){
+  if(busy||!owner||!["online","muted"].includes(value)){controls();return;}
+  const next=value==="muted";
+  if(next===muted){controls();return;}
+  busy=true;requested=value;notice="";presenceVersion++;controls();
+  try{
+   const result=await update("/presencia",{muted:next},"PATCH");
+   if(result.muted!==next)throw Error("No se confirmó el cambio de estado.");
+   muted=next;
+  }catch(e){notice=e.message;}
+  finally{busy=false;requested=null;presenceVersion++;controls();directory();}
  }
  function showBadge(count=contacts.reduce((n,u)=>n+Number(u.unread),0)){
   const home=document.querySelector("#unread-count");if(home)home.textContent=count;
@@ -45,6 +54,7 @@ const Mensajes=(()=>{
  async function directory(summary=false){
   if(pending){if(!summary&&ui)reloadList=true;return;}
   pending=true;
+  const revision=presenceVersion;
   try{
    const ping=initialized&&Date.now()-lastPing>=25000;
    const age=ping?"age="+Math.min(301,Math.floor((Date.now()-activity)/1000)):"";
@@ -56,7 +66,7 @@ const Mensajes=(()=>{
    }
    if(ping)lastPing=Date.now();
    contacts=result.group?[result.group,...result.contacts]:result.contacts;
-   owner=result.me;if(!busy)muted=!!result.muted;
+   owner=result.me;if(!busy&&revision===presenceVersion)muted=!!result.muted;
    controls();error="";lastList=Date.now();showBadge();
   }catch(e){error=e.message;}
   finally{
@@ -82,7 +92,7 @@ const Mensajes=(()=>{
  function leave(){ui?.dispose();ui=null;}
  function render(root){
   leave();
-  root.innerHTML='<section class="msg panel"><div class="msg-directory"><h1>Mensajes</h1><div class="msg-controls"><button type="button" id="msg-mute" aria-pressed="false">No molestar</button></div><small role="status" id="msg-self"></small><input type="search" class="input" id="msg-search" placeholder="Buscar compañero" aria-label="Buscar compañero"><div id="msg-info" role="status"></div><div id="msg-list"></div></div><section class="msg-thread" aria-label="Conversación"><div class="msg-empty">'+icon("bubble")+'<h2>Conversaciones del equipo</h2><p>Elige el grupo o inicia una conversación privada.</p></div></section></section>';
+  root.innerHTML='<section class="msg panel"><div class="msg-directory"><h1>Mensajes</h1><div id="msg-presence" class="msg-presence online"><select id="msg-self" aria-label="Mi estado" disabled><option value="online">En línea</option><option value="muted">No molestar</option></select></div><small role="status" id="msg-notice"></small><input type="search" class="input" id="msg-search" placeholder="Buscar compañero" aria-label="Buscar compañero"><div id="msg-info" role="status"></div><div id="msg-list"></div></div><section class="msg-thread" aria-label="Conversación"><div class="msg-empty">'+icon("bubble")+'<h2>Conversaciones del equipo</h2><p>Elige el grupo o inicia una conversación privada.</p></div></section></section>';
   const q=id=>root.querySelector("#msg-"+id),box=root.querySelector(".msg"),thread=box.querySelector(".msg-thread"),empty=thread.innerHTML;
   let session=null,signature="";
   function close(){
@@ -336,7 +346,7 @@ const Mensajes=(()=>{
    q("text").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!matchMedia("(pointer:coarse)").matches){e.preventDefault();send(s);}};
    list();refresh();
   }
-  q("mute").onclick=mute;controls();
+  q("self").onchange=e=>setPresence(e.target.value);controls();
   q("search").oninput=list;
   q("list").onclick=e=>{const b=e.target.closest("[data-contact]"),u=contacts.find(c=>c.id===b?.dataset.contact);if(u)open(u);};
   ui={list,refresh,dispose:close};list();directory();

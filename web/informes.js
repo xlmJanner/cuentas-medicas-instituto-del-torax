@@ -41,7 +41,7 @@ const Informes=(()=>{
     for(const row of rows){const status=String(row[col]).split(/\s+\d{4}-/)[0];counts.set(status,(counts.get(status)||0)+1);}
     let left=31;
     for(const [status,count] of counts){
-     const color=({"Pagada":".03 .55 .4","Completada":".03 .55 .4","Pago parcial":".96 .55 .1","Vencida":".5 .25 .72","En revisión":".13 .48 .86"}[status]||".81 .22 .29");
+     const color=({"Pagada":".03 .55 .4","Completada":".03 .55 .4","Vencida":".5 .25 .72"}[status]||".81 .22 .29");
      const width=780*count/rows.length;body+=color+" rg "+left+" 469 "+width+" 4 re f\n";left+=width;
     }
    }
@@ -62,7 +62,7 @@ const Informes=(()=>{
    if(y+height>549){finish();begin();}
    rect(y,height,n%2?".94 .97 1":"1 1 1");
    let x=31;
-   cells.forEach((lines,i)=>{lines.forEach((s,j)=>label(x+5,y+15+j*11,s,8,i===1||headers[i]==="Neto",s==="Pendiente"?".68 .12 .18":headers[i]==="Pago"?".02 .39 .29":".07 .17 .30"));x+=widths[i];});
+   cells.forEach((lines,i)=>{lines.forEach((s,j)=>label(x+5,y+15+j*11,s,8,i===1||headers[i]==="Valor a pagar",s==="Pendiente"?".68 .12 .18":headers[i]==="Pago"?".02 .39 .29":".07 .17 .30"));x+=widths[i];});
    y+=height;
   });
   finish();

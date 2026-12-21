@@ -170,19 +170,10 @@ const Productivity=(()=>{
  async function tasks(root){
   root.innerHTML=panel("Mis pendientes",
    note("Los avisos se muestran solo el día elegido (hora de Colombia). Las tareas vencidas permanecen en esta lista. Evita datos de pacientes.")+
-   '<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><label class="field">Subtareas, una por línea<textarea class="input" name="steps" rows="2"></textarea></label><p class="note" id="task-cycle"></p><div class="task-tools"><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></div></form><details open class="subsection"><summary>Calendario y cumplimiento mensual</summary><div class="line"><input aria-label="Mes de tareas" type="month" class="input" id="task-month" value="'+today().slice(0,7)+'"><strong id="task-rate"></strong></div><div class="calendar" id="task-cal"></div></details><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>'+
+   '<form id="task-form"><div class="form-grid"><label class="field">Tarea<input class="input" name="title" required maxlength="100"></label><label class="field">Fecha del recordatorio<input class="input" name="due" type="date" required value="'+today()+'"></label><label class="field">Prioridad<select class="input" name="priority"><option>Alta</option><option selected>Media</option><option>Baja</option></select></label><label class="field">Repetir<select name="repeat" class="input"><option value="">Una sola vez</option><option value="week">Cada semana</option><option value="month">Cada mes</option></select></label></div><label class="field">Subtareas, una por línea<textarea class="input" name="steps" rows="2"></textarea></label><p class="note" id="task-cycle"></p><div class="task-tools"><button class="btn primary">Crear pendiente</button><button type="button" hidden class="btn" id="task-cancel">Cancelar</button></div></form><div class="task-filters"><label class="field">Mostrar<select class="input" id="task-state"><option value="open">Sin completar</option><option value="due">Hoy y vencidas</option><option value="done">Completadas</option><option value="all">Todas</option></select></label><label class="field">Filtrar por día<input class="input" type="date" id="task-day"></label>'+btn("task-today","Hoy")+btn("task-clear","Todas las fechas")+'</div>'+
    '<div class="task-tools">'+btn("task-refresh","Actualizar")+btn("task-bin","Papelera")+(Portal.canExport?btn("task-pdf","Exportar PDF"):"")+'</div><div id="task-rows" role="status">Cargando pendientes…</div>');
   const out=q(root,"task-rows"),day=q(root,"task-day"),filter=q(root,"task-state");
-  const monthInput=q(root,"task-month"),calendar=q(root,"task-cal");
   const draw=()=>{
-   const ym=monthInput.value||today().slice(0,7),monthRows=cache.filter(t=>when(t).startsWith(ym)),n=monthRows.length,finished=monthRows.filter(t=>t.done).length;
-   const first=ym+"-01",daysCount=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5),0)).getUTCDate();
-   q(root,"task-rate").textContent=n?finished+" de "+n+" completadas · "+Math.round(100*finished/n)+" %":"Sin tareas para este mes";
-   const htmlCal=["L","M","X","J","V","S","D"].map(x=>"<b>"+x+"</b>").join("")+"<span></span>".repeat((weekday(first)+6)%7)+Array.from({length:daysCount},(_,i)=>{
-    const d=ym+"-"+String(i+1).padStart(2,"0"),all=monthRows.filter(t=>when(t)===d),left=all.filter(t=>!t.done).length;
-    return `<button data-date="${d}" aria-pressed="${day.value===d}" class="${d===today()?"current":""}">${i+1}${all.length?`<small>${left||"✓"}</small>`:""}</button>`;
-   }).join("");
-   if(calendar.innerHTML!==htmlCal)calendar.innerHTML=htmlCal;
    const items=cache.filter(t=>(!day.value||day.value===when(t))&&(filter.value==="all"||(filter.value==="due"?due(t):Boolean(t.done)===(filter.value==="done"))));
    const pdf=q(root,"task-pdf");
    if(pdf){
@@ -194,9 +185,7 @@ const Productivity=(()=>{
      '<tr><td>'+taskLabel(t)+(t.steps||[]).map((step,i)=>`<label class="step"><input type="checkbox" data-step="${i}" data-id="${esc(t.id)}" ${step.done?"checked":""}>${esc(step.label)}</label>`).join("")+(t.completed?"<small class=detail>"+fileDate(t.completed*1000)+"</small>":"")+'</td><td>'+esc(Registro.ownerName(t,"pendientes"))+'</td><td>'+esc(when(t))+'</td><td>'+esc(t.priority)+'</td><td>'+badge(t)+'</td><td>'+actions(t)+'</td></tr>').join("")+'</tbody></table></div>':offline?"":note("No hay pendientes en esta vista."));
    if(out.lastContent!==html){out.innerHTML=html;out.lastContent=html;}
   };
-  monthInput.onchange=()=>{day.value="";draw();};
-  calendar.onclick=e=>{const b=e.target.closest("[data-date]");if(b){day.value=b.dataset.date;filter.value="all";draw();}};
-  if(Gestion.day){day.value=Gestion.day;monthInput.value=day.value.slice(0,7);filter.value="all";Gestion.day=null;}
+  if(Gestion.day){day.value=Gestion.day;filter.value="all";Gestion.day=null;}
   out.onchange=async e=>{
    const b=e.target;if(!b.dataset.id)return;
    const t=cache.find(x=>x.id===b.dataset.id);if(!t)return;
