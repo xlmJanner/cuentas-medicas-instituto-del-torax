@@ -20,7 +20,6 @@ div.dash,section.dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(
 .dash a strong{display:block;color:var(--primary);font-size:clamp(1.12rem,1.55vw,1.45rem);letter-spacing:-.04em;overflow-wrap:anywhere;margin-top:8px}
 div.dash a:first-child strong{color:#087860}
 .dash a:nth-child(2) strong{color:#b02a42}
-.payments .pay-status-late{color:#7537af;background:#f4ebff}
 .see-invoice,.expand-table{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;font-size:.8rem}
 #pay-list td{max-width:265px}.payments [role=status]:empty{display:none}
 .step{font-size:.86rem;margin-top:5px;cursor:pointer}

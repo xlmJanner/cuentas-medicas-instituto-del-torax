@@ -2,7 +2,8 @@
 const Portal = (() => {
   const level = Number(document.body.dataset.level);
   const username = document.body.dataset.user;
-  const name = document.querySelector("#usuario-menu")?.textContent.trim() || username;
+  const displayName = document.querySelector("#usuario-menu")?.textContent.trim() || "";
+  const name = displayName || username;
   const levels = [
     null,
     ["Administración", "Gestiona los niveles 1 a 5. Puede editar, enviar a la papelera y restaurar facturas de todo el equipo."],
@@ -47,7 +48,7 @@ const Portal = (() => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   setInterval(() => { if (!document.hidden) verify(); }, 60000);
-  return Object.freeze({chat,support,canEditPayments,crossAllowed,level,username,name,levels,canCross,canExport,canManage,start,authorize,request});
+  return Object.freeze({chat,support,canEditPayments,crossAllowed,level,username,name,displayName,levels,canCross,canExport,canManage,start,authorize,request});
 })();
 
 const registroScopes = Object.create(null);

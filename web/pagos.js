@@ -34,7 +34,6 @@ const ControlPagos=(()=>{
     <h3 id="pay-title">Registrar factura</h3>
     <p class="note">Usa pesos colombianos enteros. Se descuenta el 2 % del total, redondeado al peso. Puedes ajustar la retención. Deja la fecha de pago vacía si está pendiente. Evita datos de pacientes.</p>
     <div class="pay-grid">${fields.map(input).join("")}
-    <label class="field">Vencimiento<input class="input" name="due" type="date"></label>
     <label class="field">Nota de glosa<input class="input" name="disputeNote" maxlength="500"></label>
     </div>
     <div class="pay-toolbar"><output></output><button class="btn" type="button" id="pay-tax">Aplicar 2 %</button><button class="btn" type="button" id="pay-reset">Cancelar</button><button class="btn primary" id="pay-save">Guardar factura</button></div>
@@ -46,7 +45,7 @@ const ControlPagos=(()=>{
    <div class="pay-grid">
     <label class="field">Factura o descripción<input class="input" type="search" id="pay-search"></label>
     <label class="field">Año de factura<select class="input" id="pay-year"></select></label>
-    <label class="field">Estado<select class="input" id="pay-filter"><option>Todas</option><option>Pagadas</option><option>Pendientes</option><option>Papelera</option><option>Vencida</option></select></label>
+    <label class="field">Estado<select class="input" id="pay-filter"><option>Todas</option><option>Pagadas</option><option>Pendientes</option><option>Papelera</option></select></label>
     <label class="field">Mes de factura<input type="month" class="input" id="pay-month"></label>
     <label class="field">Desde<input type="date" class="input" id="pay-from"></label><label class="field">Hasta<input type="date" class="input" id="pay-to"></label>
    </div>
@@ -68,7 +67,7 @@ const ControlPagos=(()=>{
   function draw(){
    const term=search.value.trim().toLowerCase();
    const bin=filter.selectedIndex===3;
-   const selected=["","Pagada","Pendiente","","Vencida"][filter.selectedIndex];
+   const selected=["","Pagada","Pendiente",""][filter.selectedIndex];
    const month=q("#pay-month").value,from=q("#pay-from").value,to=q("#pay-to").value;
    shown=rows.filter(p=>trash(p)===bin&&(!year.value||p.date.startsWith(year.value))&&(!month||p.date.startsWith(month))&&(!from||p.date>=from)&&(!to||p.date<=to)&&(!selected||G.status(p)===selected)&&[p.invoice,p.description,p.disputeNote||""].some(s=>s.toLowerCase().includes(term)));
    const stat=(title,amount)=>'<div class="pay-stat">'+title+'<strong>'+money.format(G.sum(shown,amount))+'</strong></div>';
@@ -123,13 +122,13 @@ const ControlPagos=(()=>{
    // Mantener los movimientos de facturas anteriores en ediciones y borradores.
    let previous={};
    function read(){
-    return {due:f.due.value,disputeNote:f.disputeNote.value,entries:previous.entries||[],review:!!previous.review,
+    return {disputeNote:f.disputeNote.value,entries:previous.entries||[],review:!!previous.review,
      ...Object.fromEntries(fields.filter(k=>k!=="net").map(k=>[k,f[k].type==="number"?Number(f[k].value):f[k].value.trim()]))};
    }
    readForm=read;
    function preview(){
     if(auto)f.tax.value=tax(Number(f.total.value));
-    f.paid.min=f.due.min=f.date.value||"0001-01-01";
+    f.paid.min=f.date.value||"0001-01-01";
     q("output").textContent="Valor a pagar · "+money.format(net(read()));
    }
    function reset(){
@@ -169,7 +168,7 @@ const ControlPagos=(()=>{
    restore=(original,v)=>{
     editing=original;previous=v;
     for(const k of fields)if(k!=="net")f[k].value=v[k];
-    f.due.value=v.due||"";f.disputeNote.value=v.disputeNote||"";
+    f.disputeNote.value=v.disputeNote||"";
     auto=v.tax===tax(v.total);preview();message("");
     q("#pay-title").textContent=editing?"Editar factura "+editing.invoice:"Registrar factura";
     q("#pay-save").textContent=editing?"Guardar cambios":"Guardar factura";f.invoice.focus();
@@ -193,7 +192,11 @@ const ControlPagos=(()=>{
     }
     lock(true);message("Guardando…");
     try{
-     if(editing)body.version=editing.version;
+     if(editing){
+      body.version=editing.version;
+      // Evitar que una fecha antigua ya retirada impida corregir la fecha de factura.
+      if(editing.due&&editing.due<body.date)body.due="";
+     }
      const {payment}=await api("/api/pagos"+(editing?"/"+encodeURIComponent(editing.id):""),editing?"PATCH":"POST",body);
      if(!payment?.id)throw Error("Actualiza para comprobar el registro.");
      rows=[payment,...rows.filter(p=>p.id!==payment.id)];
@@ -206,18 +209,21 @@ const ControlPagos=(()=>{
   if(Portal.canExport){
    q("#pay-pdf").onclick=()=>{
     if(!ready||busy||filter.selectedIndex===3)return;
-    const info="Total pagado "+money.format(G.sum(shown,G.received))+"    |    Por cobrar "+money.format(G.sum(shown,G.balance))+"    ·    COP";
-    Informes.save("Control de pagos",["Fecha","Factura","Descripción","Total","Anticipos y copagos","Retención","Energía","Glosa","Valor a pagar","Pago","Usuario"],
-     [60,63,113,76,70,66,60,60,78,70,64],shown.map(p=>[...values(p).map((v,i)=>i===9?G.paymentText(p):typeof v==="number"?v.toLocaleString("es-CO"):v),Registro.ownerName(p,"pagos")]),info);
+    const digits=new Intl.NumberFormat("es-CO",{useGrouping:"always",maximumFractionDigits:0});
+    const pesos=n=>"$ "+digits.format(n);
+    const info="Total pagado  "+pesos(G.sum(shown,G.received))+"     |     Por cobrar  "+pesos(G.sum(shown,G.balance));
+    const headers=["Fecha de factura","Factura","Descripción","Valor Total","Anticipos y copagos","Retención","Energía","Glosa","Valor a pagar","Fecha de Pago"];
+    const data=shown.map(p=>values(p).map((v,i)=>i===9?G.paymentText(p):i>=3&&i<=8?pesos(v):v));
+    return Informes.save("Control de pagos",headers,[58,57,122,77,77,77,77,77,80,78],data,info);
    };
    q("#pay-export").onclick=async()=>{
     if(filter.selectedIndex===3||!await Portal.authorize("exportacion")||filter.selectedIndex===3||!box.isConnected||!ready)return;
     try{
      const detailed=shown.some(p=>p.entries?.length);
-     const headers=[...labels,"Usuario","Vencimiento","Nota glosa"];
+     const headers=[...labels,"Usuario","Nota glosa"];
      if(detailed)headers.push("Pagos registrados");
      const data=shown.map(p=>{
-      const row=[...values(p),Registro.ownerName(p,"pagos"),p.due||"",p.disputeNote||""];
+      const row=[...values(p),Registro.ownerName(p,"pagos"),p.disputeNote||""];
       if(detailed)row.push((p.entries||[]).map(x=>x.date+":"+x.amount).join("|"));
       return row;
      });

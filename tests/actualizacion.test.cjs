@@ -3,11 +3,14 @@ const read=f=>fs.readFileSync(path.join(__dirname,"..","web",f),"utf8");
 const E=require("../web/engine.js");
 const {G,D}=Function("MedEngine",["gestion.js","datos.js"].map(read).join("\n")+";return {G:Gestion,D:Datos}")(E);
 const bill={invoice:"F1",description:"muestra",date:"2026-01-02",total:1000,advance:10,energy:0,tax:20,dispute:10,paid:""};
-test("Estados simplificados, vencimiento y conservación de pagos anteriores",()=>{
+test("Los vencimientos antiguos no afectan el estado ni la importación de las facturas",()=>{
  assert.equal(G.net(bill),960);
  const part={...bill,entries:[{date:"2026-02-03",amount:500}]};
  assert.equal(G.status(part),"Pendiente");assert.equal(G.balance(part),460);
- assert.equal(G.status({...part,due:"2026-01-03"}),"Vencida");
+ assert.equal(G.status({...part,due:"2026-01-03"}),"Pendiente");
+ const [imported]=G.parseRows([["Factura","Fecha factura","Valor total","Vencimiento"],["F1",bill.date,"1000","dato antiguo"]],[]);
+ assert.equal(imported.invoice,bill.invoice);
+ assert.equal("due" in imported,false);
  assert.equal(G.status({...part,review:true}),"Pendiente");
  const old={...bill,paid:"2026-03-05"};
  assert.equal(G.received(old),960);
@@ -102,4 +105,44 @@ test("Instalación y referencias de la versión de producción",()=>{
  const version=index.match(/portal-version" content="([^"]+)"/)[1];assert.ok(access.includes('version="'+version+'"'));
  for(const item of access.matchAll(/"([a-z-]+\.js)"/g))assert.ok(read(item[1]).length);
  assert.doesNotMatch(index,/test\.js/);
+});
+function cityDialog(navigator){
+ const calls=[],nodes={},get=id=>nodes[id]??={};
+ const modal=get("#modal");
+ Object.assign(modal,{open:true,close(){this.open=false;this.onclose?.();},addEventListener(_,fn){this.onclose=fn;},removeEventListener(){this.onclose=null;}});
+ get("#pdf-city-form").isConnected=true;
+ Object.assign(get("#pdf-city"),{value:"",setCustomValidity(v){this.error=v;},reportValidity(){}});
+ const fetch=async(...args)=>{calls.push(args);return {ok:true,json:()=>JSON.parse(read("municipios-co.json"))};};
+ const cities=Function("navigator","fetch","$","modal","ic",read("ciudad.js")+";return CiudadInforme")(navigator,fetch,get,()=>{},()=>"");
+ return {get,cities,calls,input:get("#pdf-city"),submit:()=>get("#pdf-city-form").onsubmit({preventDefault(){}})};
+}
+test("Ubicación del PDF identificada en el dispositivo, sin incluir coordenadas en la solicitud",async()=>{
+ const coords={latitude:8.748,longitude:-75.881};
+ const {get,cities,calls,input,submit}=cityDialog({geolocation:{getCurrentPosition:ok=>ok({coords})},permissions:{query:async()=>({state:"granted"})}});
+ const map=JSON.parse(read("municipios-co.json"));
+ for(const [lat,lon,name] of [[8.864,-75.791,"Cereté"],[4.66,-74.06,"Bogotá, D.C."],[12.581,-81.7,"San Andrés"],[34,-9,""]])assert.equal(cities.cityAt(map,lat,lon),name);
+ const result=cities.choose();
+ await new Promise(setImmediate);
+ assert.equal(input.value,"Montería");
+ assert.deepEqual(calls,[["./municipios-co.json?v=1",{credentials:"omit",referrerPolicy:"no-referrer"}]]);
+ input.value="  San   Carlos  ";input.oninput();submit();
+ assert.equal(await result,"San Carlos");
+ assert.equal(get("#modal").open,false);
+});
+test("Sin permiso se puede escribir, cancelar o corregir la ciudad antes de recibir el resultado",async()=>{
+ let resolve;
+ const {get,cities,calls,input,submit}=cityDialog({geolocation:{getCurrentPosition:ok=>{resolve=ok;}}});
+ const result=cities.choose();
+ assert.equal(resolve,undefined);
+ const locate=get("#pdf-locate").onclick();
+ input.value="Cali";input.oninput();resolve({coords:{latitude:8.748,longitude:-75.881}});await locate;
+ submit();assert.equal(await result,"Cali");assert.equal(calls.length,0);
+ const denied=cityDialog({geolocation:{getCurrentPosition:(_,fail)=>fail({code:1})}});
+ const pending=denied.cities.choose();await denied.get("#pdf-locate").onclick();
+ assert.match(denied.get("#pdf-city-hint").textContent,/desactivada/);
+ denied.input.value="  ";denied.submit();assert.ok(denied.input.error);
+ denied.input.value="Medellín";denied.input.oninput();denied.submit();assert.equal(await pending,"Medellín");
+ const manual=cityDialog({}),cancelled=manual.cities.choose();
+ assert.ok(manual.get("#pdf-locate").hidden);
+ manual.get("#pdf-cancel").onclick();assert.equal(await cancelled,null);
 });
