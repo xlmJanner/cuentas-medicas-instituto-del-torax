@@ -41,12 +41,12 @@ function validProfile(d){
   if(!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(alias)||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,"Revisa el usuario y el correo.");
   return [alias,email,d.name.trim()];
 }
-async function body(req){
+async function body(req,max=4096){
   if(!req.headers.get("Content-Type")?.startsWith("application/json"))fail(415,"Se requiere JSON.");
-  if(Number(req.headers.get("Content-Length"))>4096)fail(413,"Formulario demasiado largo.");
+  if(Number(req.headers.get("Content-Length"))>max)fail(413,"Formulario demasiado largo.");
   const reader=req.body?.getReader();if(!reader)fail(400,"Formulario vacío.");
   const decoder=new TextDecoder();let text="",n=0;
-  while(true){const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.byteLength;if(n>4096){await reader.cancel();fail(413,"Formulario demasiado largo.");}text+=decoder.decode(chunk.value,{stream:true});}
+  while(true){const chunk=await reader.read();if(chunk.done)break;n+=chunk.value.byteLength;if(n>max){await reader.cancel();fail(413,"Formulario demasiado largo.");}text+=decoder.decode(chunk.value,{stream:true});}
   try{const d=JSON.parse(text+decoder.decode());if(d&&!Array.isArray(d)&&typeof d==="object")return d;}catch{}
   fail(400,"Formulario no válido.");
 }
@@ -128,31 +128,32 @@ function validDay(date){
 async function paymentsApi(req,env,me,path,m){
  if(me.level>(m==="GET"?4:3))fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB,collection=path==="/api/pagos";
- const canManage=own=>me.level===1||(!!own&&me.level<=3);
- const permissions=own=>({canEdit:canManage(own),canDelete:canManage(own)});
- await run(db,`CREATE TABLE IF NOT EXISTS portal_payments_v1 (
-   id TEXT PRIMARY KEY, owner TEXT NOT NULL, invoice TEXT NOT NULL, date TEXT NOT NULL,
-   description TEXT NOT NULL, total INTEGER NOT NULL, advance INTEGER NOT NULL,
-   tax INTEGER NOT NULL, energy INTEGER NOT NULL, dispute INTEGER NOT NULL,
-   paid TEXT NOT NULL, version INTEGER NOT NULL, UNIQUE(owner,invoice))`);
+ const canManage=own=>allowed(me,"pago_editar")&&(me.level===1||(!!own&&me.level<=3));
+ const permissions=own=>({canEdit:canManage(own),canDelete:canManage(own)&&allowed(me,"pago_eliminar")});
+ if(m!=="GET"&&!allowed(me,"pago_editar"))fail(403,"Edición no disponible.");
+ await paymentsSetup(db);
  if(collection&&m==="GET"){
-  const {results}=await db.prepare(`SELECT p.id, p.invoice, p.date, p.description, p.total, p.advance, p.tax, p.energy, p.dispute, p.paid, p.version, COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName, p.owner=? AS own
+  const {results}=await db.prepare(`SELECT p.id, p.invoice, p.date, p.description, p.total, p.advance, p.tax, p.energy, p.dispute, p.paid, p.version,p.details, COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName, p.owner=? AS own
     FROM portal_payments_v1 p LEFT JOIN portal_users u ON p.owner=u.id ORDER BY p.date DESC, p.invoice`).bind(me.id).all();
-  return {payments:results.map(({own,...p})=>({...p,...permissions(own)})),scope:"equipo"};
+  return {payments:results.map(({own,details,...p})=>({...p,...JSON.parse(details||"{}"),...permissions(own)})),scope:"equipo"};
  }
  if(m!==(collection?"POST":"PATCH"))fail(405,"Método no disponible.");
- const d=await body(req);
+ const d=await body(req,16000);
  const invoice=typeof d.invoice==="string"?d.invoice.trim().toUpperCase():"";
- const {date,description="",total,advance,tax,energy,dispute,paid=""}=d;
- if(!invoice||invoice.length>50||typeof description!=="string"||description.length>300||/[\x00-\x1f]/.test(invoice)||description.includes("\0"))fail(400,"Revisa la factura y la descripción.");
+ const {date,description="",total,advance,tax,energy,dispute}=d;
+ let paid=d.paid??"";
+ if(!invoice||invoice.length>50||typeof description!=="string"||description.length>(description.startsWith(binPrefix)?312:300)||/[\x00-\x1f]/.test(invoice)||description.includes("\0"))fail(400,"Revisa la factura y la descripción.");
  if(!validDay(date)||(paid!==""&&(!validDay(paid)||paid<date)))fail(400,"Revisa las fechas de factura y pago.");
  if(![total,advance,tax,energy,dispute].every(x=>Number.isSafeInteger(x)&&x>=0&&x<=999999999999)||total===0||advance+tax+energy+dispute>total)fail(400,"Revisa el total y los descuentos.");
  if(!collection&&(!Number.isSafeInteger(d.version)||d.version<1))fail(400,"Versión inválida.");
  const id=collection?crypto.randomUUID():path.split("/").pop();
- const fields=[invoice,date,description,total,advance,tax,energy,dispute,paid];
+ const previous=collection?null:await one(db,"SELECT * FROM portal_payments_v1 WHERE id=?",id);
+ if(description.startsWith(binPrefix)!==!!previous?.description.startsWith(binPrefix)&&(!allowed(me,"pago_eliminar")||collection))fail(403,"Acción no permitida.");
+ const extra=paymentData(d,previous);paid=extra.paid;
+ const fields=[invoice,date,description,total,advance,tax,energy,dispute,paid,extra.details,me.id,now()];
  let owner=me.id,ownerName=me.name||me.alias||me.username;
  if(collection){
-   const r=await run(db,"INSERT INTO portal_payments_v1 SELECT ?,?,?,?,?,?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM portal_payments_v1 WHERE invoice=?) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields,invoice);
+   const r=await run(db,"INSERT INTO portal_payments_v1(id,owner,invoice,date,description,total,advance,tax,energy,dispute,paid,details,editor,modified,version) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM portal_payments_v1 WHERE invoice=?) ON CONFLICT(owner,invoice) DO NOTHING",id,me.id,...fields,invoice);
    if(!r.meta.changes)fail(409,"Esta factura ya está registrada en el equipo.");
  }else{
    const original=await one(db,`SELECT p.owner,COALESCE(u.name,u.alias,u.username,'Cuenta eliminada') AS ownerName
@@ -161,41 +162,53 @@ async function paymentsApi(req,env,me,path,m){
    owner=original.owner;ownerName=original.ownerName;
    if(!canManage(owner===me.id))
      fail(403,"No tienes permiso para realizar esta acción sobre la factura.");
-   const r=await run(db,`UPDATE OR IGNORE portal_payments_v1 SET invoice=?,date=?,description=?,total=?,advance=?,tax=?,energy=?,dispute=?,paid=?,version=version+1
+   if(!previous||previous.version!==d.version)fail(409,"La factura cambió. Actualiza la lista.");
+   await run(db,"INSERT OR IGNORE INTO portal_versions VALUES (?,?,?)",id,previous.version,JSON.stringify(previous));
+   const r=await run(db,`UPDATE OR IGNORE portal_payments_v1 SET invoice=?,date=?,description=?,total=?,advance=?,tax=?,energy=?,dispute=?,paid=?,details=?,editor=?,modified=?,version=version+1
      WHERE id=? AND owner=? AND version=? AND (invoice=? OR NOT EXISTS (SELECT 1 FROM portal_payments_v1 other WHERE other.invoice=? AND other.id<>?))`,...fields,id,owner,d.version,invoice,invoice,id);
    if(!r.meta.changes)fail(409,"Factura duplicada, modificada o no disponible. Actualiza la lista.");
  }
- await auditEvent(db,me.id,"pago",1).catch(()=>{});
- return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,version:collection?1:d.version+1,ownerName,...permissions(owner===me.id)}};
+ await auditEvent(db,me.id,collection?"pago":description.startsWith(binPrefix)?"pago_eliminado":previous.description.startsWith(binPrefix)?"pago_restaurado":"pago_editado",1).catch(()=>{});
+ return {payment:{id,invoice,date,description,total,advance,tax,energy,dispute,paid,...JSON.parse(extra.details),version:collection?1:d.version+1,ownerName,...permissions(owner===me.id)}};
 }
 async function productivityApi(req,env,me,path,m){
  if(![1,2,3,4,5].includes(me.level))fail(403,"Tu nivel no permite esta operación.");
  const db=env.DB;
- await run(db,"CREATE TABLE IF NOT EXISTS portal_tasks_v1 (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL, priority TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)");
+ await taskSetup(db);
  if(path==="/api/pendientes"&&m==="GET"){
-  const {results}=await db.prepare("SELECT id,title,due,priority,done,created FROM portal_tasks_v1 WHERE owner=? ORDER BY done,due,created DESC").bind(me.id).all();
-  return {tasks:results.map(t=>({...t,ownerName:me.name||me.alias||me.username,canEdit:true})),scope:"personal"};
+  const bin=new URL(req.url).searchParams.get("papelera")==="1";
+  const {results}=await db.prepare("SELECT id,title,due,priority,done,created,steps,completed,version,snooze FROM portal_tasks_v1 WHERE owner=? AND removed=? ORDER BY done,due,created DESC").bind(me.id,+bin).all();
+  return {tasks:results.map(t=>({...t,steps:JSON.parse(t.steps),ownerName:me.name||me.alias||me.username,canEdit:true})),scope:"personal"};
  }
  if(path==="/api/pendientes"&&m==="POST"){
-  const d=await body(req),title=String(d.title||"").trim(),due=String(d.due||"");
+  const d=await body(req,20000),title=String(d.title||"").trim(),due=String(d.due||"");
   if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!validDay(due))fail(400,"Revisa el título, fecha y prioridad.");
-  const id=crypto.randomUUID();await run(db,"INSERT INTO portal_tasks_v1 VALUES (?,?,?,?,?,0,?)",id,me.id,title,due,d.priority,now());return {id};
+  const id=crypto.randomUUID();const inserted=await run(db,"INSERT INTO portal_tasks_v1(id,owner,title,due,priority,created,steps) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM portal_tasks_v1 WHERE owner=? AND lower(title)=lower(?) AND due=? AND removed=0)",id,me.id,title,due,d.priority,now(),stepsOf(d.steps??[]),me.id,title,due);
+  if(!inserted.meta.changes)fail(409,"La tarea ya existe.");return {id};
  }
  const id=path.split("/").pop();if(!/^[a-f0-9-]{36}$/.test(id))fail(404,"Pendiente no disponible.");
  if(m==="PATCH"){
-  const d=await body(req);
+  const d=await body(req,20000);
+  if(d.restore===true||d.snooze!==undefined||d.steps!==undefined&&d.title===undefined){
+   const restore=d.restore===true;
+   if(!restore&&d.snooze!==undefined&&!validDay(d.snooze))fail(400,"Fecha incorrecta.");
+   const field=restore?"removed":d.snooze!==undefined?"snooze":"steps";
+   const value=restore?0:d.snooze??stepsOf(d.steps);
+   const r=await run(db,"UPDATE portal_tasks_v1 SET "+field+"=?,version=version+1 WHERE id=? AND owner=? AND removed=? AND version=?",value,id,me.id,+restore,d.version??-1);
+   if(!r.meta.changes)fail(409,"Actualiza la tarea.");return {ok:true};
+  }
   if(d.title!==undefined){
    const title=typeof d.title==="string"?d.title.trim():"";
    if(!title||title.length>100||!["Alta","Media","Baja"].includes(d.priority)||!validDay(d.due)||!d.before)fail(400,"Revisa el título, la fecha y la prioridad.");
    const prev=d.before;
-   const r=await run(db,`UPDATE portal_tasks_v1 SET title=?,due=?,priority=? WHERE id=? AND owner=? AND title=? AND due=? AND priority=? AND done=?
-    AND NOT EXISTS (SELECT 1 FROM portal_tasks_v1 WHERE owner=? AND id<>? AND lower(title)=lower(?) AND due=?)`,
-    title,d.due,d.priority,id,me.id,prev.title,prev.due,prev.priority,Number(!!prev.done),me.id,id,title,d.due);
+   const r=await run(db,`UPDATE portal_tasks_v1 SET title=?,due=?,priority=?,steps=coalesce(?,steps),snooze='',version=version+1 WHERE id=? AND owner=? AND removed=0 AND version=coalesce(?,version) AND title=? AND due=? AND priority=? AND done=?
+    AND NOT EXISTS (SELECT 1 FROM portal_tasks_v1 WHERE owner=? AND removed=0 AND id<>? AND lower(title)=lower(?) AND due=?)`,
+    title,d.due,d.priority,d.steps?stepsOf(d.steps):null,id,me.id,prev.version??null,prev.title,prev.due,prev.priority,Number(!!prev.done),me.id,id,title,d.due);
    if(!r.meta.changes)fail(409,"La tarea cambió, ya existe o no está disponible. Actualiza los pendientes.");
    return {ok:true};
   }
-  if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=? WHERE id=? AND owner=?",Number(d.done),id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
- if(m==="DELETE"){const r=await run(db,"DELETE FROM portal_tasks_v1 WHERE id=? AND owner=?",id,me.id);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+  if(typeof d.done!=="boolean")fail(400,"Estado inválido.");const r=await run(db,"UPDATE portal_tasks_v1 SET done=?,completed=?,version=version+1 WHERE id=? AND owner=? AND removed=0 AND version=coalesce(?,version)",Number(d.done),d.done?now():null,id,me.id,d.version??null);if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
+ if(m==="DELETE"){const version=new URL(req.url).searchParams.get("version");const r=await run(db,"UPDATE portal_tasks_v1 SET removed=1,version=version+1 WHERE id=? AND owner=? AND removed=0 AND version=coalesce(?,version)",id,me.id,version===null?null:Number(version));if(!r.meta.changes)fail(404,"Pendiente no disponible.");return {ok:true};}
  fail(405,"Método no disponible.");
 }
 
@@ -263,48 +276,57 @@ async function chatApi(req,env,me,path,m,sid){
   let member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);
   if(!member){await enroll();member=await one(db,"SELECT * FROM portal_group_members WHERE user_id=?",uid);}
   const summary=await one(db,"SELECT coalesce(max(id),0) AS last,count(CASE WHEN sender<>? AND id>? THEN 1 END) AS unread FROM portal_messages WHERE recipient='familia' AND id>?",uid,member.through_id,member.since_id);
-  const {results}=await db.prepare(`SELECT u.id,u.name,COALESCE(u.alias,u.username) AS username,
+  const {results}=await db.prepare(`SELECT u.id,u.name,(u.level<=4) AS payments,COALESCE(u.alias,u.username) AS username,
     CASE WHEN g.muted=1 THEN 'muted' WHEN live.activity IS NULL THEN 'offline' WHEN live.activity<=? THEN 'away' ELSE 'online' END AS presence,
     (SELECT count(*) FROM portal_messages WHERE recipient=? AND sender=u.id AND seen=0) AS unread,
     max(COALESCE((SELECT max(id) FROM portal_messages WHERE sender=u.id AND recipient=?),0),
         COALESCE((SELECT max(id) FROM portal_messages WHERE sender=? AND recipient=u.id),0)) AS last
     FROM portal_users u LEFT JOIN portal_group_members g ON g.user_id=u.id LEFT JOIN
     (SELECT p.user_id,max(p.activity) activity FROM portal_presence p JOIN portal_sessions s ON s.digest=p.session WHERE p.ping>? AND s.expires>? GROUP BY p.user_id) live ON live.user_id=u.id
-    WHERE u.active=1 AND u.id<>? ORDER BY last DESC,u.name`).bind(now()-300,uid,uid,uid,now()-100,now(),uid).all();
+    WHERE u.active=1 AND u.id<>? AND (u.level=1 OR NOT EXISTS(SELECT 1 FROM portal_security c WHERE c.uid=u.id AND instr(c.denied,'"mensajes"')>0)) ORDER BY last DESC,u.name`).bind(now()-300,uid,uid,uid,now()-100,now(),uid).all();
   return {contacts:results,me:uid,muted:!!member.muted,group:{id:"familia",name:"Familia Instituto del Tórax",group:true,username:"Equipo",members:results.length+1,...summary}};
  }
+ await chatSetup(db);
  const attachment=path.match(/^\/api\/chat\/archivo\/(\d+)$/);
  if(attachment&&m==="GET"){
-  const file=await one(db,"SELECT object_key FROM portal_messages WHERE id=? AND (sender=? OR recipient=? OR (recipient='familia' AND id>(SELECT since_id FROM portal_group_members WHERE user_id=?)))",Number(attachment[1]),uid,uid,uid);
+  const file=await one(db,"SELECT object_key FROM portal_messages WHERE removed=0 AND id=? AND (sender=? OR recipient=? OR (recipient='familia' AND id>(SELECT since_id FROM portal_group_members WHERE user_id=?)))",Number(attachment[1]),uid,uid,uid);
   if(!file?.object_key)fail(404,"Adjunto no disponible.");
   const object=await env.CHAT.get(file.object_key);
   if(!object)fail(404,"Adjunto no disponible.");
+  await auditEvent(db,me.id,"chat_adjunto",1);
   return new Response(object.body,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Content-Security-Policy":"default-src 'none'"}});
  }
  const route=path.match(/^\/api\/chat\/(familia|admin|[a-f0-9-]{36})$/);
  const peer=route?.[1],group=peer==="familia";
- if(!peer||peer===uid||!group&&!await one(db,"SELECT id FROM portal_users WHERE active=1 AND id=?",peer))fail(404,"Cuenta no disponible.");
+ if(!peer||peer===uid||!group&&!await one(db,`SELECT id FROM portal_users WHERE active=1 AND id=? AND (level=1 OR NOT EXISTS(SELECT 1 FROM portal_security c WHERE c.uid=portal_users.id AND instr(c.denied,'"mensajes"')>0))`,peer))fail(404,"Cuenta no disponible.");
  if(m==="GET"){
+  const stamp=now();
+  if(params.has("buscar")||params.has("fijos")){
+   const {where,args}=await conversation(db,me,peer);
+   const term=(params.get("buscar")||"").trim().slice(0,120);
+   const {results}=await db.prepare("SELECT "+chatFields+" FROM portal_messages WHERE "+where+" AND removed=0 AND (?=0 OR pinned=1) AND (instr(lower(content),lower(?))>0 OR instr(lower(filename),lower(?))>0) ORDER BY id DESC LIMIT 50").bind(...args,+params.has("fijos"),term,term).all();
+   return enrichChat(db,me,peer,params,{messages:results,me:uid},stamp);
+  }
   const after=Number(params.get("after")||0),before=Number(params.get("before")||0);
   if(![after,before].every(n=>Number.isSafeInteger(n)&&n>=0))fail(400,"Página inválida.");
   if(group){
    const member=await one(db,"SELECT since_id FROM portal_group_members WHERE user_id=?",uid);
    if(!member){await enroll();return {messages:[],more:false,me:uid,readers:[]};}
-   const {results}=await db.prepare(`SELECT id,sender,content,created,filename,mime,bytes,coalesce((SELECT name FROM portal_users WHERE id=sender),'Cuenta eliminada') AS author FROM portal_messages
+   const {results}=await db.prepare(`SELECT ${chatFields} FROM portal_messages
    WHERE recipient='familia' AND id>? AND id<? ORDER BY id ${after?"ASC":"DESC"} LIMIT 51`).bind(Math.max(after,member.since_id),before||Number.MAX_SAFE_INTEGER).all();
    const messages=results.slice(0,50);if(!after)messages.reverse();
    const readers=(await db.prepare("SELECT through_id AS upto,since_id AS joined FROM portal_group_members WHERE user_id<>? AND through_id>0").bind(uid).all()).results;
-   return {messages,more:results.length>50,me:uid,readers};
+   return enrichChat(db,me,peer,params,{messages,more:results.length>50,me:uid,readers},stamp);
   }
-  const {results}=await db.prepare(`SELECT id,sender,content,created,filename,mime,bytes FROM portal_messages
+  const {results}=await db.prepare(`SELECT ${chatFields} FROM portal_messages
     WHERE ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) AND id>? AND id<?
     ORDER BY id ${after?"ASC":"DESC"} LIMIT 51`).bind(uid,peer,peer,uid,after,before||Number.MAX_SAFE_INTEGER).all();
   const messages=results.slice(0,50);if(!after)messages.reverse();
   const {readThrough}=await one(db,"SELECT coalesce(max(id),0) AS readThrough FROM portal_messages WHERE sender=? AND recipient=? AND seen=1",uid,peer);
-  return {messages,more:results.length>50,readThrough,me:uid};
+  return enrichChat(db,me,peer,params,{messages,more:results.length>50,readThrough,me:uid},stamp);
  }
  if(m==="PATCH"){
-  const {through}=await body(req);
+  const d=await body(req,10000);if(d.op)return alterChat(db,me,peer,d);const {through}=d;
   if(!Number.isSafeInteger(through)||through<1)fail(400,"Mensaje inválido.");
   if(group)await run(db,"UPDATE portal_group_members SET through_id=max(through_id,?) WHERE user_id=? AND EXISTS(SELECT 1 FROM portal_messages WHERE id=? AND recipient='familia' AND id>since_id)",through,uid,through);
   else await run(db,"UPDATE portal_messages SET seen=1 WHERE recipient=? AND sender=? AND seen=0 AND id<=?",uid,peer,through);
@@ -312,12 +334,19 @@ async function chatApi(req,env,me,path,m,sid){
  }
  if(m!=="POST")fail(405,"Método no disponible.");
  const ct=req.headers.get("Content-Type")||"";
- let content,nonce,file;
+ let content,nonce,file,reply=null,invoice=null;
  if(ct.startsWith("multipart/form-data")){
   const bytes=await readUpload(req,10*1024*1024+32768);
   const form=await new Response(bytes,{headers:{"Content-Type":ct}}).formData().catch(()=>fail(400,"Adjunto inválido."));
-  content=form.get("content")||"";nonce=form.get("nonce");file=form.get("file");
- }else ({content,nonce}=await body(req));
+  content=form.get("content")||"";nonce=form.get("nonce");file=form.get("file");reply=Number(form.get("reply"))||null;invoice=form.get("invoice")||null;
+ }else ({content,nonce,reply=null,invoice=null}=await body(req,12000));
+ if(reply!==null){
+  const {where,args}=await conversation(db,me,peer);
+  if(!Number.isSafeInteger(reply)||!await one(db,"SELECT id FROM portal_messages WHERE id=? AND removed=0 AND "+where,reply,...args))fail(400,"La respuesta no está disponible.");
+ }
+ if(invoice!==null){
+  if(me.level>4||group||typeof invoice!=="string"||!await one(db,"SELECT id FROM portal_users WHERE id=? AND level<=4",peer)||!await one(db,"SELECT id FROM portal_payments_v1 WHERE id=?",invoice))fail(403,"La factura solo se puede compartir con un compañero con acceso a pagos.");
+ }
  if(typeof content!=="string"||content.length>2000||(!content.trim()&&!file)||typeof nonce!=="string"||!/^[-a-f0-9]{36}$/.test(nonce))fail(400,"Revisa el mensaje. Se admiten hasta 2.000 caracteres.");
  const previous=await one(db,"SELECT id,recipient FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
  if(previous){if(previous.recipient!==peer)fail(409,"Reintenta el envío.");return {id:previous.id};}
@@ -336,8 +365,8 @@ async function chatApi(req,env,me,path,m,sid){
  }
  try{
   if(group)await run(db,"INSERT OR IGNORE INTO portal_group_members(user_id,since_id) SELECT id,(SELECT coalesce(max(id),0) FROM portal_messages WHERE recipient='familia') FROM portal_users WHERE active=1");
-  const result=await run(db,`INSERT INTO portal_messages(sender,recipient,nonce,content,object_key,filename,mime,bytes,created)
-    SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),group?uid:peer);
+  const result=await run(db,`INSERT INTO portal_messages(sender,recipient,nonce,content,object_key,filename,mime,bytes,created,reply,invoice_id)
+    SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM portal_users WHERE id=? AND active=1)`,uid,peer,nonce,content.trim(),key,name,mime,size,now(),reply,invoice,group?uid:peer);
   if(!result.meta.changes)fail(404,"Cuenta no disponible.");
  }catch(err){if(key)await env.CHAT.delete(key).catch(()=>{});throw err;}
  return await one(db,"SELECT id FROM portal_messages WHERE sender=? AND nonce=?",uid,nonce);
@@ -345,7 +374,7 @@ async function chatApi(req,env,me,path,m,sid){
 
 async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
-  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
+  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,version:"20261220-8",recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
   if(path==="/api/recuperar"&&m==="POST"){
     await setup(env);
     if(!env.PORTAL_MAIL_KEY||!env.PORTAL_MAIL_FROM)fail(503,"La recuperación por correo aún no está habilitada. Contacta al administrador.");
@@ -396,7 +425,17 @@ async function api(req,env,ctx){
     const u=await one(db,"SELECT * FROM portal_users WHERE alias=? OR email=?",login,login);
     let encoded=await credential(d.password,env.PORTAL_PEPPER,u?.credential?.split(".")[0]||"0".repeat(64));
     const temporary=u?.credential?.match(/^([a-f0-9]{64}\.[a-f0-9]{64})\.temp\.(\d+)$/);
-    if(!u?.active||!equal(temporary?temporary[1]:u.credential,encoded))fail(401,"Usuario o contraseña incorrectos.");
+    if(!u?.active||!equal(temporary?temporary[1]:u.credential,encoded)){
+      if(u?.active)await auditEvent(db,u.id,"ingreso_fallido").catch(()=>{});
+      fail(401,"Usuario o contraseña incorrectos.");
+    }
+    await securitySchema(db);
+    const config=await one(db,"SELECT * FROM portal_security WHERE uid=?",u.id);
+    let recovered=false;
+    if(config?.factor&&(!temporary||d.replacement!==undefined)){
+      if(!d.code)return {factorRequired:true};
+      recovered=!!await verifyFactor(env,u,config,d.code);
+    }
     if(temporary){
       if(Number(temporary[2])<=now())fail(403,"La contraseña temporal venció. Solicita una nueva.");
       if(d.replacement===undefined)return {changeRequired:true};
@@ -410,15 +449,39 @@ async function api(req,env,ctx){
 
     const token=random();await run(db,"DELETE FROM portal_sessions WHERE expires<=?",now());
     await run(db,"INSERT INTO portal_sessions VALUES (?,?,?,?)",await sha(token),u.id,now()+8*3600,await sha(encoded));
-    await auditEvent(db,u.id,"sesion").catch(()=>{});return {token,user:{...publicUser(u),filesEnabled:filesReady(env)}};
+    await run(db,"DELETE FROM portal_activity WHERE NOT EXISTS (SELECT 1 FROM portal_sessions WHERE digest=sid)");
+    await run(db,"INSERT INTO portal_activity VALUES (?,?,?)",await sha(token),now(),(req.headers.get("User-Agent")||"Dispositivo").slice(0,180));
+    await auditEvent(db,u.id,"sesion").catch(()=>{});return {token,recovered,user:{...publicUser(u),idle:config?.idle||30,denied:JSON.parse(config?.denied||"[]"),filesEnabled:filesReady(env)}};
   }
   const bearer=req.headers.get("Authorization")||"";
   if(!/^Bearer [0-9a-f]{64}$/.test(bearer))fail(401,"Inicia sesión.");
   const sid=await sha(bearer.slice(7));
-  const me=await one(db,"SELECT u.*,s.credential AS used FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
+  await securitySchema(db);
+  const me=await one(db,"SELECT u.*,s.credential AS used,coalesce(c.idle,30) AS idle,c.denied,a.last FROM portal_users u JOIN portal_sessions s ON s.user_id=u.id LEFT JOIN portal_security c ON c.uid=u.id LEFT JOIN portal_activity a ON a.sid=s.digest WHERE s.digest=? AND s.expires>? AND u.active=1",sid,now());
   if(!me?.credential||me.used!==await sha(me.credential))fail(401,"La sesión venció.");
+  if(!me.last)await run(db,"INSERT OR IGNORE INTO portal_activity VALUES (?,?,?)",sid,now(),"Sesión anterior");
+  else if(me.last+me.idle*60<=now()){
+    await run(db,"DELETE FROM portal_sessions WHERE digest=?",sid);fail(401,"Sesión cerrada por inactividad.");
+  }
+  if(path==="/api/seguridad")return securityApi(req,env,me,m,sid);
+  if(path==="/api/restricciones"&&me.level===1){
+   if(m==="GET")return {rules:(await db.prepare("SELECT uid,denied FROM portal_security").all()).results,actions};
+   const d=await body(req);
+   if(m!=="PATCH"||!Array.isArray(d.denied)||d.denied.length>actions.length||d.denied.some(x=>!actions.includes(x))||typeof d.uid!=="string"||!await one(db,"SELECT id FROM portal_users WHERE id=? AND level>1",d.uid))fail(400,"Permisos no válidos.");
+   await run(db,"INSERT INTO portal_security(uid,denied) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET denied=excluded.denied",d.uid,JSON.stringify(d.denied));
+   await run(db,"DELETE FROM portal_sessions WHERE user_id=?",d.uid);
+   await auditEvent(db,me.id,"permisos");return {ok:true};
+  }
+  if(me.level===1)me.denied="[]";
+  if((path==="/api/chat"||path.startsWith("/api/chat/"))&&!allowed(me,"mensajes"))fail(403,"Mensajes desactivados para esta cuenta.");
+  if(path.startsWith("/api/soportes/"))return documentsApi(req,env,me,path,m);
+  if(path.startsWith("/api/versiones/"))return historyApi(env,me,path,m);
+  if(path==="/api/respaldo"&&m==="POST"){
+   if(ctx?.waitUntil&&env.CHAT)ctx.waitUntil(dailyBackup(env).catch(()=>{}));
+   return {ok:true};
+  }
   if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m,sid);
-  if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),filesEnabled:filesReady(env)};
+  if(path==="/api/sesion"&&m==="GET")return {...publicUser(me),idle:me.idle,denied:JSON.parse(me.denied||"[]"),filesEnabled:filesReady(env)};
   if(/^\/api\/pagos(?:\/[a-f0-9-]{36})?$/.test(path))return paymentsApi(req,env,me,path,m);
   if(path==="/api/actividad")return activityApi(req,env,me,path,m);
   if(/^\/api\/plantillas(?:\/[a-f0-9-]{36})?$/.test(path))return templatesApi(req,env,me,path,m);
@@ -432,7 +495,7 @@ async function api(req,env,ctx){
   if(path==="/api/salir"&&m==="POST"){await run(db,"DELETE FROM portal_sessions WHERE digest=?",sid);await auditEvent(db,me.id,"salida").catch(()=>{});return {ok:true};}
   if(path.startsWith("/api/permiso/")&&m==="GET"){
     const permissions={consulta:5,cruce:4,exportacion:3,usuarios:2},k=path.split("/").pop();
-    if(!Object.hasOwn(permissions,k)||me.level>permissions[k])fail(403,"Tu nivel no permite esta operación.");return {level:me.level};
+    if(!allowed(me,k)||!Object.hasOwn(permissions,k)||me.level>permissions[k])fail(403,"Tu nivel no permite esta operación.");return {level:me.level};
   }
   if(path==="/api/perfil"&&m==="PATCH"){
     if(me.level>2)fail(403,"Solo Administración y Coordinación pueden editar perfiles.");
@@ -500,7 +563,7 @@ async function api(req,env,ctx){
     const [alias,email,name]=validProfile({name:d.name,username:d.username??target.alias??target.username,email:d.email??target.email});
     const identityChanged=alias!==(target.alias||target.username)||email!==target.email;
     const code=(d.reset||(!target.credential&&identityChanged))?random():null;
-    const invalidate=!!code||identityChanged||!d.active;
+    const invalidate=!!code||identityChanged||!d.active||target.level!==level;
     const r=await run(db,"UPDATE portal_users SET alias=?,email=?,name=?,level=?,active=?,version=version+1,credential=CASE WHEN ?=1 THEN NULL ELSE credential END,activation=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation END,activation_until=CASE WHEN ?=1 THEN ? WHEN ?=1 THEN NULL ELSE activation_until END WHERE id=? AND version=? AND (level>=3 OR ?=1) AND "+guard,alias,email,name,level,Number(d.active),Number(!!code),Number(!!code),code?await sha(code):null,Number(invalidate),Number(!!code),now()+86400,Number(invalidate),id,d.version,me.level,me.id,me.level);
     if(!r.meta.changes)fail(409,"La cuenta cambió o no tienes permiso para editarla.");
     if(invalidate)await run(db,"DELETE FROM portal_sessions WHERE user_id=?",id);

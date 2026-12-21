@@ -62,13 +62,14 @@
     if(mode==="cop"||mode==="decimal"){x=leftNumber!==undefined?numeric(leftNumber,"decimal"):numeric(a,mode);y=rightNumber!==undefined?numeric(rightNumber,"decimal"):numeric(b,mode);}
     return x===null||y===null ? "invalid" : x===y ? "equal" : "different";
   }
-  function reconcile(bases, cfg) {
+  function reconcile(bases, cfg, progress) {
     checkConfig(bases,cfg);
     const groups=new Map(), items=[];
     for (const side of [0,1]) {
       const base=bases[side];
       for (const [index,row] of base.rows.entries()) {
-        const parts=cfg.keys.map(p=>str(row.v[side?p.b:p.a]).trim());
+        progress?.();
+        const parts=cfg.keys.map((p,i)=>{const v=str(row.v[side?p.b:p.a]).trim();return cfg.clean&&!i?v.replace(/[^\p{L}\p{N}]/gu,""):v;});
         const missing=parts.some(x=>x==="");
         const id=missing?null:JSON.stringify(parts);
         let group=missing ? null : groups.get(id);

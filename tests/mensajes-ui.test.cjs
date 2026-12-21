@@ -60,14 +60,14 @@ test("Mensajes conserva No molestar sin controles ni permisos de avisos",()=>{
  assert.doesNotMatch(src,/msg-alert|msg-test|Activar avisos|Desactivar avisos|Probar aviso|Notification|pushManager|\/push/);
  assert.doesNotMatch(fs.readFileSync(__dirname+"/../web/mensajes-sw.js","utf8"),/showNotification/);
 });
-test("contador fuera de Mensajes cada dos segundos y al volver, sin descargar conversaciones",async()=>{
+test("contador fuera de Mensajes cada 1,5 segundos y al volver, sin descargar conversaciones",async()=>{
  let tick,ms,now=50000,unread=2;
  const events={},paths=[],badge={setAttribute(){}},nav={querySelector:()=>badge};
  const doc={hidden:false,querySelector:q=>q.includes("data-nav")?nav:null,addEventListener:(e,f)=>events[e]=f};
  const api={request:async path=>{paths.push(path);return path.includes("resumen=1")?{unread}:{contacts:[]};}};
  const chat=Function("Portal","document","window","setInterval","Date",src+";return Mensajes")(api,doc,{addEventListener:(e,f)=>events[e]=f},(cb,n)=>{tick=cb;ms=n;},{now:()=>now});
  chat.start();await new Promise(setImmediate);
- assert.equal(ms,2000);now+=ms;tick();tick();await new Promise(setImmediate);
+ assert.equal(ms,1500);now+=ms;tick();tick();await new Promise(setImmediate);
  assert.equal(paths.length,2);assert.equal(paths.at(-1),"/api/chat?resumen=1");
  assert.equal(badge.textContent,"2");assert.equal(badge.hidden,false);
  doc.hidden=true;now+=ms;tick();assert.equal(paths.length,2);

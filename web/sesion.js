@@ -11,14 +11,16 @@ const Portal = (() => {
     ["Operación", "Cruce de bases con revisión de diferencias. Solo lectura en Control de pagos."],
     ["Consulta", "Pendientes personales y avisos del día."]
   ];
+  const denied=JSON.parse(document.body.dataset.denied||"[]");
   const canCross = level <= 4;
-  const canExport = level <= 3;
+  const chat=!denied.includes("mensajes"),support=!denied.includes("soporte"),canEditPayments=level<=3&&!denied.includes("pago_editar"),crossAllowed=canCross&&!denied.includes("cruce");
+  const canExport = level <= 3&&!denied.includes("exportacion");
   const canManage = level <= 2;
   const start = canCross ? "cruce" : "inicio";
   async function request(path, options = {}) {
     const res = await Access.response(path,options);
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) { location.reload(); throw new Error("Vuelve a iniciar sesión."); }
+    if (res.status === 401) { Access.lock(); throw new Error("Vuelve a iniciar sesión."); }
     if (!res.ok) throw new Error(data.error || "No se pudo completar la operación.");
     return data;
   }
@@ -39,13 +41,13 @@ const Portal = (() => {
       if (res.status === 401 || res.status === 403) { location.reload(); return; }
       if (!res.ok) return;
       const me = await res.json();
-      if (me.level !== level || me.username !== username) location.reload();
+      if (me.level !== level || me.username !== username || level!==1&&JSON.stringify(me.denied||[])!==JSON.stringify(denied)) location.reload();
     } catch { /* La próxima operación protegida volverá a comprobar la sesión. */ }
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   setInterval(() => { if (!document.hidden) verify(); }, 60000);
-  return Object.freeze({level,username,name,levels,canCross,canExport,canManage,start,authorize,request});
+  return Object.freeze({chat,support,canEditPayments,crossAllowed,level,username,name,levels,canCross,canExport,canManage,start,authorize,request});
 })();
 
 const registroScopes = Object.create(null);

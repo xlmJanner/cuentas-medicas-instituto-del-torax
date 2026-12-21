@@ -1,5 +1,5 @@
 "use strict";
-const reconcileMany=function reconcileMany(sources, mode, compare){
+const reconcileMany=function reconcileMany(sources, mode, compare, progress, clean){
   if(sources.length<2||sources.length>8)throw Error("Carga entre dos y ocho bases.");
   const byKey=new Map(), groups=[];
   for(let s=0;s<sources.length;s++){
@@ -12,7 +12,9 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
     if(field!==null&&(!Number.isInteger(field)||field<0||field>=base.headers.length))throw Error("Selecciona un campo válido.");
     if((extra===null)!==(sources[0].extra===null))throw Error("Configura la segunda clave y el campo en todas las bases, o en ninguna.");
     for(const row of base.rows){
-      const parts=[String(row.v[key]??"").trim(),...(extra===null?[]:[String(row.v[extra]??"").trim()])];
+      progress?.();
+      const first=String(row.v[key]??"").trim();
+      const parts=[clean?first.replace(/[^\p{L}\p{N}]/gu,""):first,...(extra===null?[]:[String(row.v[extra]??"").trim()])];
       const missing=parts.some(x=>!x),id=JSON.stringify(parts);
       let g=missing?null:byKey.get(id);
       if(!g){g={parts,missing,rows:Array.from({length:sources.length},()=>[])};groups.push(g);if(!missing)byKey.set(id,g);}
@@ -35,7 +37,7 @@ const reconcileMany=function reconcileMany(sources, mode, compare){
 };
 if(typeof module!=="undefined"&&module.exports)module.exports=reconcileMany;
 const Multi=(()=>{
- let slots=[{},{}], result=null, active=null, page=0, mode=["exact","exact","exact","exact","exact"], filter="all", search="", revision=0;
+ let clean=false,slots=[{},{}], result=null, active=null, page=0, mode=["exact","exact","exact","exact","exact"], filter="all", search="", revision=0;
  const invalidate=()=>{result=null;page=0;revision++;};
  function render(root){
   active=root;
@@ -82,11 +84,12 @@ const Multi=(()=>{
    for(const sel of card.querySelectorAll("[data-m-more]"))sel.onchange=e=>{slot.more=slot.more||[];slot.more[Number(sel.dataset.mMore)]=e.target.value===""?null:Number(e.target.value);invalidate();draw(root);};
    for(const [attr,k] of [["key","key"],["extra","extra"],["field","field"]])q("[data-m-"+attr+"]").onchange=e=>{slot[k]=e.target.value===""?null:Number(e.target.value);invalidate();draw(root);};
   });
+  if(slots.every(s=>s.base))Datos.configTools(get("multi-slots"),slots.map(s=>s.base),()=>({mode,clean,cols:slots.map(({key,extra,field,more})=>({key,extra,field,more}))}),v=>{if(!v.cols||v.cols.length!==slots.length)throw Error("Configuración incompatible.");v.cols.forEach((x,i)=>{for(const k of ["key","extra","field","more"])slots[i][k]=x[k];});mode=v.mode;clean=!!v.clean;invalidate();render(root);},clean,v=>{clean=v;invalidate();draw(root);});
   get("multi-add").disabled=slots.length>=8;
   get("multi-add").onclick=()=>{slots.push({});invalidate();render(root);root.querySelector("#multi-slot-"+(slots.length-1))?.scrollIntoView({block:"center"});};
   get("multi-clear").onclick=()=>{if(slots.some(s=>s.name)&&!confirm("¿Vaciar todas las bases del cruce?"))return;slots=[{},{}];invalidate();const done=clearAll;clearAll=null;done();};
   for(const sel of root.querySelectorAll("[data-m-mode]"))sel.onchange=e=>{mode[Number(sel.dataset.mMode)]=e.target.value;invalidate();draw(root);};
-  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{if(slots.some(s=>!s.base))throw Error("Carga y confirma cada base antes de ejecutar el cruce.");result=reconcileMany(slots,mode,E.compare);if(typeof Workspace!=="undefined")Workspace.record("Cruce de bases",result.length);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
+  get("multi-run").onclick=async()=>{const rev=revision;if(!await Portal.authorize("cruce")||revision!==rev||!root.isConnected)return;try{if(slots.some(s=>!s.base))throw Error("Carga y confirma cada base antes de ejecutar el cruce.");const value=await Datos.calculate("many",slots,{mode,clean});if(revision!==rev||!root.isConnected)return;result=value;if(typeof Workspace!=="undefined")Workspace.record("Cruce de bases",result.length);page=0;filter="all";search="";get("multi-msg").textContent="Cruce completado.";draw(root);}catch(e){result=null;get("multi-msg").textContent=e.message;draw(root);}};
   draw(root);
  }
  function draw(root){
@@ -102,12 +105,13 @@ const Multi=(()=>{
   q("multi-filter").onchange=e=>{filter=e.target.value;page=0;draw(root);};
   q("multi-prev").disabled=page===0;q("multi-next").disabled=(page+1)*20>=items.length;
   q("multi-prev").onclick=()=>{page--;draw(root);};q("multi-next").onclick=()=>{page++;draw(root);};
-  for(const ext of ["csv","xlsx"]){const button=q("multi-"+ext);if(button)button.onclick=async()=>{const rev=revision;if(!await Portal.authorize("exportacion")||!root.isConnected||rev!==revision)return;try{const rows=[headers,...items.map(row)],blob=ext==="csv"?F.csvReport(rows):F.xlsxReport(rows),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="Cruce_de_bases."+ext;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){notify(e.message);}};}
+  const pick=Portal.canExport?Datos.picker(out,headers):null;
+  for(const ext of ["csv","xlsx"]){const button=q("multi-"+ext);if(button)button.onclick=async()=>{const rev=revision;if(!await Portal.authorize("exportacion")||!root.isConnected||rev!==revision)return;try{const rows=pick([headers,...items.map(row)]),blob=ext==="csv"?F.csvReport(rows):F.xlsxReport(rows),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="Cruce_de_bases."+ext;link.click();Workspace.record("Exportación",items.length);setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){notify(e.message);}};}
  }
  let clearAll=null;
  function expand(bases,cfg,done){
   if((cfg.keys.length>2||cfg.fields.length>5)&&!confirm("Al añadir bases se conservan las primeras dos claves y los primeros cinco campos. ¿Continuar?"))return;
-  clearAll=done;
+  clean=!!cfg.clean;clearAll=done;
   slots=bases.map((base,i)=>{
    if(!base)return {};
    const side=i?"b":"a";

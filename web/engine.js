@@ -9,8 +9,8 @@
   const fold = value => str(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLocaleLowerCase("es");
   const headerName = value => fold(value).replace(/[^a-z0-9]/g,"");
   const headerAliases = [
-    ["documento","numerodocumento","numerodedocumento","nrodocumento","numdocumento","numdocumentoidentificacion","ndocumento","numerodeidentificacion","identificacion","cedula","identificacionpaciente","documentopaciente","documentodelpaciente","idpaciente","identificaciondelpaciente"],
-    ["paciente","nombredelpaciente","nombrepaciente","nombrecompleto","nombre","nombresyapellidos","usuario"],
+    ["extidentificationnumid","afiliadonumero","numeroidentificacion","documento","numerodocumento","numerodedocumento","nrodocumento","numdocumento","numdocumentoidentificacion","ndocumento","numerodeidentificacion","identificacion","cedula","identificacionpaciente","documentopaciente","documentodelpaciente","idpaciente","identificaciondelpaciente"],
+    ["nombreafiliadoid","nombreafiliado","paciente","nombredelpaciente","nombrepaciente","nombrecompleto","nombre","nombresyapellidos","usuario"],
     ["eps","entidad","aseguradora","asegurador","entidadresponsable","entidadpagadora"],
     ["factura","numerodefactura","numerofactura","nfactura","nrofactura"],
     ["valor","importe","valorcuenta","valorfactura","valorfacturado","monto","valortotal","totalfactura"],

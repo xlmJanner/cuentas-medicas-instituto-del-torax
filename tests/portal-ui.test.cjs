@@ -27,9 +27,9 @@ test("finalizar, tarea única y solo lectura",async()=>{
 test("papelera reversible y totales",async()=>{
  const payment={canEdit:true,canDelete:true,invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
  let row={...payment},approved=false;
- const nodes={},q=s=>nodes[s]??={value:"",selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
  const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:[row]}};
- const pay=Function("Portal","Registro","document","esc","notify","confirm",read("pagos")+";return ControlPagos")(Portal,reg,doc,String,()=>{},()=>approved);
+ const pay=Function("Portal","Registro","document","esc","notify","confirm",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")(Portal,reg,doc,String,()=>{},()=>approved);
  await pay.render({replaceChildren(){}});
  const click=()=>q("#pay-list").onclick({target:{closest:()=>({dataset:{trash:"0"}})}});
  await click();assert.equal(row.version,1);approved=true;await click();assert.match(row.description,/Papelera/);assert.doesNotMatch(q("#pay-list").innerHTML,/F-01/);assert.doesNotMatch(q("#pay-summary").innerHTML,/980/);
@@ -49,9 +49,9 @@ test("PDF paginado y caracteres en español",()=>{
 async function payments(canExport,flags,canDelete=false){
  const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
  let row={...payment},approved=false;
- const nodes={},q=s=>nodes[s]??={value:"",selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
  const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
- const pay=Function("Portal","Registro","document","esc","notify","confirm",read("pagos")+";return ControlPagos")({canExport},reg,doc,String,()=>{},()=>approved);
+ const pay=Function("Portal","Registro","document","esc","notify","confirm",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")({canExport},reg,doc,String,()=>{},()=>approved);
  await pay.render({replaceChildren(){}});
 return q;
 }
