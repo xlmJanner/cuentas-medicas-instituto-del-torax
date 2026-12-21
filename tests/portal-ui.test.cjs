@@ -49,12 +49,13 @@ test("PDF paginado y caracteres en español",()=>{
 async function payments(canExport,flags,canDelete=false,fields={}){
  const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
  let row={...payment,...fields},approved=false;
- const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
- const doc={createElement:()=>({querySelector:q,isConnected:true,click(){}})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
+ const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},focus(){},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const doc={createElement:()=>({querySelector:q,isConnected:true,click(){},set innerHTML(html){q.markup=html;}})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...row,...d,canEdit:flags[0],canDelete,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
  const pdf={save(...args){q.pdf=args;}},xlsx={xlsxReport(rows){q.xlsx=rows;return new Blob();}};
  const pay=Function("Portal","Registro","document","esc","notify","confirm","Informes","MedFiles","Productivity","setTimeout",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")({canExport,support:true,chat:true,authorize:async()=>canExport},reg,doc,String,()=>{},()=>approved,pdf,xlsx,{record(){}},fn=>fn());
  await pay.render({replaceChildren(){}});
-return q;
+ q.lastRow=()=>row;
+ return q;
 }
 test("la fecha es el único texto del indicador de pago y el valor se muestra una sola vez",async()=>{
  for(const edit of [true,false]){
@@ -69,7 +70,7 @@ test("la fecha es el único texto del indicador de pago y el valor se muestra un
   assert.match(q("#pay-list").innerHTML,/2026-01-14/);
  }
 });
-test("PDF y Excel de pagos conservan fecha, neto y abonos sin duplicar el estado",async()=>{
+test("PDF y Excel de pagos conservan fecha e importes históricos sin duplicar el estado",async()=>{
  const q=await payments(true,[true],false,{paid:"2026-01-14",entries:[{date:"2026-01-14",amount:980}]});
  q("#pay-pdf").onclick();await q("#pay-export").onclick();
  const [,headers,widths,rows,summary]=q.pdf;
@@ -78,9 +79,53 @@ test("PDF y Excel de pagos conservan fecha, neto y abonos sin duplicar el estado
  assert.equal(rows[0][headers.indexOf("Pago")],"2026-01-14");
  assert.equal(q.xlsx[0].length,q.xlsx[1].length);
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Fecha de pago")],"2026-01-14");
- assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Abonos")],"2026-01-14:980");
+ assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Pagos registrados")],"2026-01-14:980");
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Valor a pagar")],980);
- assert.doesNotMatch(JSON.stringify([headers,rows,summary,q.xlsx]),/Recibido|Saldo|Diferencia|Pagada|Días/i);
+ assert.match(summary,/Total pagado.*980/);
+ assert.doesNotMatch(JSON.stringify([headers,rows,summary,q.xlsx]),/Neto|Recibido|Saldo|Diferencia|Pagada|Días|Revisión|Pago parcial|Total facturado/i);
+});
+test("Total pagado suma una vez los pagos reales tras deducciones y respeta filtros y papelera",async()=>{
+ const paid=await payments(true,[true,true],false,{paid:"2026-01-14",review:true,advance:100,dispute:100,energy:80});
+ assert.doesNotMatch(paid.markup,/Añadir abono|Pago parcial|En revisión|name="review"|Neto|Recibido|Diferencia/i);
+ assert.match(paid("#pay-summary").innerHTML,/Total pagado<strong>[^<]*1.?400</);
+ paid("#pay-search").value="F-1";paid("#pay-search").oninput();
+ assert.match(paid("#pay-summary").innerHTML,/Total pagado<strong>[^<]*700</);
+ paid("#pay-filter").selectedIndex=3;paid("#pay-filter").onchange();
+ assert.doesNotMatch(paid("#pay-summary").innerHTML,/Total pagado/);
+ const pending=await payments(true,[true],false,{review:true});
+ assert.match(pending("#pay-summary").innerHTML,/Total pagado<strong>[^0-9<]*0</);
+ assert.match(pending("#pay-list").innerHTML,/pay-status-pending/);
+ await pending("#pay-export").onclick();assert.doesNotMatch(pending.xlsx[0].join(","),/Revisión|Pagos registrados|Abonos/);
+ const prior=await payments(true,[true],false,{entries:[{date:"2026-01-15",amount:310}]});
+ assert.match(prior("#pay-summary").innerHTML,/Total pagado<strong>[^<]*310</);
+ assert.match(prior("#pay-list").innerHTML,/pay-status-pending/);
+ const expired=await payments(true,[true],false,{due:"2026-01-02"});
+ expired("#pay-filter").selectedIndex=4;expired("#pay-filter").onchange();
+ assert.match(expired("#pay-list").innerHTML,/pay-status-late/);
+});
+test("editar una factura anterior conserva los pagos y al saldarla solo se agrega lo que faltaba",async()=>{
+ const entries=[{date:"2026-01-03",amount:300}];
+ const q=await payments(true,[true],true,{entries,review:true});
+ const edit=()=>q("#pay-list").onclick({target:{closest:s=>s==="[data-edit]"?{dataset:{edit:"0"}}:null}});
+ const save=()=>q("form").onsubmit({preventDefault(){}});
+ await edit();
+ q("form").elements.description.value="Corregida";
+ await save();
+ assert.equal(q.lastRow().description,"Corregida");
+ assert.deepEqual(q.lastRow().entries,entries);
+ assert.equal(q.lastRow().paid,"");
+ assert.match(q("#pay-summary").innerHTML,/Total pagado<strong>[^<]*300</);
+ await edit();
+ q("form").elements.paid.value="2026-01-09";
+ await save();
+ assert.deepEqual(q.lastRow().entries,[...entries,{date:"2026-01-09",amount:680}]);
+ assert.match(q("#pay-list").innerHTML,/pay-status-paid">2026-01-09/);
+ assert.match(q("#pay-summary").innerHTML,/Total pagado<strong>[^<]*980</);
+ await edit();
+ q("form").elements.paid.value="";
+ await save();
+ assert.equal(q.lastRow().paid,"2026-01-09");
+ assert.equal(q.lastRow().entries.length,2);
 });
 test("solo consulta por perfil o por factura",async()=>{
  for(const [permission,flags] of [[false,[true]],[true,[false,false]]]){

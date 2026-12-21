@@ -55,7 +55,7 @@ const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pa
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
 if(typeof Workspace!=="undefined"){
 const sc=$(".sidebar-content");for(const old of sc.querySelectorAll(":scope > nav,:scope > .nav-label"))old.remove();
-sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navItem("pendientes","Pendientes","book")+'<a class="nav-link" href="#mensajes" data-nav="mensajes">'+Mensajes.icon("bubble")+'Mensajes</a>'+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Administración","settings",adminNav));
+sc.insertAdjacentHTML("afterbegin",navItem("inicio","Inicio","grid")+navItem("pendientes","Pendientes","book")+'<a class="nav-link" href="#mensajes" data-nav="mensajes">'+Mensajes.icon("bubble")+'Mensajes</a>'+navSection("Espacio de trabajo","layers",[...workNav,...(Portal.canCross?[["control-pagos","Control de pagos","sheet"]]:[])])+navSection("Administración","shield",adminNav)+navItem("configuracion","Configuración","settings"));
 if(!Portal.chat)sc.querySelector('[data-nav="mensajes"]')?.remove();
 for(const folder of sc.querySelectorAll(".nav-folder"))folder.addEventListener("toggle",()=>{if(folder.open)for(const other of sc.querySelectorAll(".nav-folder[open]"))if(other!==folder)other.open=false;});
 $(".brand").href="#inicio";

@@ -7,16 +7,13 @@ const Gestion=(()=>{
  const received=p=>entries(p).reduce((s,v)=>s+v.amount,0);
  const delta=p=>net(p)-received(p);
  const balance=p=>Math.max(0,delta(p));
- const status=p=>p.review||delta(p)<0?"En revisión":p.paid||net(p)===0?"Pagada":p.due&&p.due<today()?"Vencida":received(p)>0?"Pago parcial":"Pendiente";
- function paymentText(p,state=status(p)){
-  if(state==="Pagada")return p.paid||"Sin valor a pagar";
-  return p.paid?state+" · "+p.paid:state;
- }
+ const status=p=>p.paid||net(p)===0?"Pagada":p.due&&p.due<today()?"Vencida":"Pendiente";
+ const paymentText=p=>p.paid||(net(p)===0?"Sin valor a pagar":status(p));
  const sum=(rows,fn)=>rows.reduce((v,p)=>v+BigInt(fn(p)),0n);
  const send=(path,data,method="POST")=>Portal.request(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  function receipt(p){
-  const state=status(p),cls={"Pagada":"paid","Pendiente":"pending","Vencida":"late","Pago parcial":"part","En revisión":"review"}[state];
-  return `<span class="pay-status pay-status-${cls}">${esc(paymentText(p,state))}</span>`;
+  const state=status(p),cls={"Pagada":"paid","Pendiente":"pending","Vencida":"late"}[state];
+  return `<span class="pay-status pay-status-${cls}">${esc(paymentText(p))}</span>`;
  }
  async function documents(kind,p){
   const path="/api/soportes/"+kind+"/"+p.id;
@@ -52,21 +49,21 @@ const Gestion=(()=>{
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  }
  async function history(p,edit){
-  modal("Factura "+p.invoice,'<div id="versions" data-no-expand>Consultando…</div>');
+  modal("Factura "+p.invoice,'<div id="versions">Consultando…</div>');
   const root=$("#versions");
   try{
    const {versions}=await Portal.request("/api/versiones/"+p.id);
    root.innerHTML=versions.map((v,i)=>`<section class="subsection"><h3>Versión ${v.version} · ${esc(v.editor)}</h3>
    <small>${v.modified?fileDate(v.modified*1000):"Registro previo"} · ${esc(v.invoice)} · ${esc(v.date)}</small>
-   <p>${esc(v.description)}</p><p>${v.paid&&status(v)==="Pagada"?"":esc(status(v))+" · "}Vencimiento ${esc(v.due||"sin definir")}</p>
-   ${table(["Total","Anticipos","Retención","Energía","Glosa","Neto"],[[v.total,v.advance,v.tax,v.energy,v.dispute,net(v)].map(money)])}
-   <p>${esc(v.disputeNote)}</p>${entries(v).length?table(["Fecha de pago","Abono"],entries(v).map(x=>[x.date,money(x.amount)])):""}
+   <p>${esc(v.description)}</p><p>${v.paid?"Fecha de pago "+esc(v.paid):esc(paymentText(v))} · Vencimiento ${esc(v.due||"sin definir")}</p>
+   ${table(["Total","Anticipos","Retención","Energía","Glosa","Valor a pagar"],[[v.total,v.advance,v.tax,v.energy,v.dispute,net(v)].map(money)])}
+   <p>${esc(v.disputeNote)}</p>${v.entries?.length?table(["Fecha","Valor pagado"],v.entries.map(x=>[x.date,money(x.amount)])):""}
    ${i&&edit&&!v.description.startsWith("⟦Papelera⟧ ")?`<button class="btn" data-v="${i}">Recuperar en el formulario</button>`:""}</section>`).join("");
    root.onclick=e=>{const b=e.target.closest("[data-v]");if(b){$("#modal").close();edit(versions[b.dataset.v]);}};
   }catch(e){root.textContent=e.message;}
  }
  function parseRows(matrix,existing){
-  const aliases={invoice:["factura","numerofactura","numerodefactura"],date:["fechafactura","fecha","fechadefactura"],total:["valortotal","total"],description:["descripcion"],advance:["anticiposcopagos","anticipos","copagos"],tax:["retencion2","retencion"],energy:["energia"],dispute:["glosa"],paid:["fechadepago","fechapago"],due:["vencimiento","fechadevencimiento"],amount:["recibido","valorrecibido"],abonos:["abonos"],review:["revision"],disputeNote:["notaglosa"]};
+  const aliases={invoice:["factura","numerofactura","numerodefactura"],date:["fechafactura","fecha","fechadefactura"],total:["valortotal","total"],description:["descripcion"],advance:["anticiposcopagos","anticipos","copagos"],tax:["retencion2","retencion"],energy:["energia"],dispute:["glosa"],paid:["fechadepago","fechapago"],due:["vencimiento","fechadevencimiento"],amount:["recibido","valorrecibido"],abonos:["abonos","pagosregistrados"],review:["revision"],disputeNote:["notaglosa"]};
   const h=(matrix[0]||[]).map(x=>MedEngine.fold(x).replace(/[^a-z0-9]/g,""));
   const map=Object.fromEntries(Object.entries(aliases).map(([k,a])=>[k,h.findIndex(x=>a.includes(x))]));
   if([map.invoice,map.date,map.total].includes(-1))throw Error("Faltan encabezados. Usa la plantilla.");
@@ -80,7 +77,7 @@ const Gestion=(()=>{
     const p={date:date(get("date")),invoice:get("invoice").toUpperCase(),description:get("description"),total:amount(get("total")),paid:date(get("paid")),due:date(get("due")),disputeNote:get("disputeNote"),review:/^(sí|si|1|true)$/i.test(get("review"))};
     for(const k of ["advance","tax","energy","dispute"])p[k]=get(k)?amount(get(k)):k==="tax"?Math.round(p.total/50):0;
     if(get("abonos"))p.entries=get("abonos").split("|").map(x=>{const [d,n]=x.trim().split(":");return {date:date(d),amount:amount(n)};});
-    if(!p.entries?.length&&get("amount")&&amount(get("amount"))!==(p.paid?net(p):0))throw Error("Especifica los abonos con sus fechas.");
+    if(!p.entries?.length&&get("amount")&&amount(get("amount"))!==(p.paid?net(p):0))throw Error("Revisa los pagos registrados y sus fechas.");
     if(!p.invoice||p.invoice.length>50||!p.date||!p.total||net(p)<0||p.description.length>300||p.description.startsWith("⟦Papelera⟧ ")||p.paid&&p.paid<p.date||p.due&&p.due<p.date||p.entries?.some(e=>!e.amount||e.date<p.date))throw Error("Revisa valores y fechas.");
     if(seen.has(p.invoice))throw Error("Factura repetida "+p.invoice);
     seen.add(p.invoice);rows.push(p);
@@ -89,15 +86,15 @@ const Gestion=(()=>{
   if(!rows.length)throw Error("El archivo no contiene facturas.");return rows;
  }
  function importPayments(existing,onDone){
-  modal("Importar facturas",`<p>Primera hoja, encabezados en la fila 1. Usa fechas AAAA-MM-DD y pesos enteros. Si dejas la retención vacía se calcula el 2 %. Para varios abonos escribe fecha:valor y sepáralos con |.</p>
-  <div class="line"><button class="btn" id="template">Plantilla Excel</button><input type="file" id="batch" accept=".xlsx,.csv,.txt,.tsv"></div><div id="batch-result" role="status" data-no-expand></div><button class="btn primary" id="confirm-batch" hidden></button>`);
+  modal("Importar facturas",`<p>Primera hoja, encabezados en la fila 1. Usa fechas AAAA-MM-DD y pesos enteros. Si dejas la retención vacía se calcula el 2 %.</p>
+  <div class="line"><button class="btn" id="template">Plantilla Excel</button><input type="file" id="batch" accept=".xlsx,.csv,.txt,.tsv"></div><div id="batch-result" role="status"></div><button class="btn primary" id="confirm-batch" hidden></button>`);
   const out=$("#batch-result"),b=$("#confirm-batch"),file=$("#batch");
-  $("#template").onclick=()=>download(MedFiles.xlsxReport([["Factura","Fecha factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Fecha de pago","Vencimiento","Abonos","Nota glosa"]]),"Formato_facturas.xlsx");
+  $("#template").onclick=()=>download(MedFiles.xlsxReport([["Factura","Fecha factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Fecha de pago","Vencimiento","Nota glosa"]]),"Formato_facturas.xlsx");
   file.onchange=async()=>{
    b.hidden=true;if(!file.files.length)return;file.disabled=true;
    try{
     const book=await MedFiles.openFile(file.files[0]),rows=parseRows(await book.sheet(0),existing);
-    out.innerHTML="<p>Vista previa de las primeras 20 filas · Neto "+money(sum(rows,net))+"</p>"+table(["Factura","Fecha","Neto"],rows.slice(0,20).map(p=>[p.invoice,p.date,money(net(p))]));
+    out.innerHTML="<p>Vista previa de las primeras 20 filas · Valor a pagar "+money(sum(rows,net))+"</p>"+table(["Factura","Fecha","Valor a pagar"],rows.slice(0,20).map(p=>[p.invoice,p.date,money(net(p))]));
     b.hidden=false;b.textContent="Registrar "+rows.length+" facturas";
     b.onclick=async()=>{
      b.disabled=file.disabled=true;let n=0;

@@ -18,21 +18,11 @@ div.dash,section.dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(
 .dash a{background:var(--surface);border:1px solid var(--line);padding:15px 16px;border-radius:13px;min-width:0;color:var(--sub);font-size:.88rem}
 .dash a:hover,.home-shortcuts a:hover{border-color:var(--primary)}
 .dash a strong{display:block;color:var(--primary);font-size:clamp(1.12rem,1.55vw,1.45rem);letter-spacing:-.04em;overflow-wrap:anywhere;margin-top:8px}
-div.dash a:first-child strong,.trend>div>div+div{color:#087860}
+div.dash a:first-child strong{color:#087860}
 .dash a:nth-child(2) strong{color:#b02a42}
-.trend{margin-top:14px}.detail+h3{margin-top:23px}
-.trend>div{display:grid;grid-template-columns:72px 1fr 1fr;gap:14px;align-items:center;padding:8px 0;font-size:.83rem;border-bottom:1px solid var(--line)}
-.trend>div>div{color:var(--primary);min-width:0;overflow-wrap:anywhere}
-.trend i{display:block;border-radius:0 5px 5px 0;height:9px;background:currentColor;margin-bottom:3px}
-.payments .pay-status-late{color:#7537af;background:#f4ebff}.payments .pay-status-part{color:#984008;background:#fff5df}.payments .pay-status-review{color:#0058ad;background:#e2effd}
+.payments .pay-status-late{color:#7537af;background:#f4ebff}
 .see-invoice,.expand-table{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;font-size:.8rem}
 #pay-list td{max-width:265px}.payments [role=status]:empty{display:none}
-.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;max-width:740px;margin:12px auto}
-.calendar b{color:var(--sub);font-size:.78rem}
-.calendar button{position:relative;min-height:41px;background:var(--bg);border-radius:7px;font-size:.9rem}
-.calendar small{background:#065aae;color:white;border-radius:12px;font-size:.68rem;padding:0 4px;position:absolute;right:0;bottom:0}
-.calendar .current{outline:1px solid var(--primary)}
-.calendar [aria-pressed=true]{background:#065aae;color:white}
 .step{font-size:.86rem;margin-top:5px;cursor:pointer}
 .step:has(:checked){text-decoration:line-through;color:var(--muted)}
 .task-actions{flex-wrap:wrap}
@@ -44,8 +34,8 @@ textarea.input{height:auto;resize:vertical;font:inherit}
 #matches button:hover{background:var(--pale)}
 #toast button{color:inherit;text-decoration:underline;margin-left:10px}
 .tbl-wrap{max-height:65vh;overflow:auto}
-.tbl-wrap .tbl thead th{position:sticky;top:32px;z-index:2;background:var(--pale)}
-[data-no-expand] .tbl-wrap .tbl thead th{top:0}
+.tbl-wrap .tbl thead th{position:sticky;top:0;z-index:2;background:var(--pale)}
+.tbl-wrap.guide948-scroll .tbl thead th{top:32px}
 .tbl-wrap .expand-table{position:sticky;top:0;left:0;background:var(--surface);height:32px;padding:4px 10px;z-index:3;text-decoration:none}
 .tbl-wrap.expanded-table{position:fixed!important;inset:0;z-index:100;overflow:auto!important;max-width:none!important;max-height:none!important;background:var(--surface);padding:0 10px 24px}
 body:has(.expanded-table){overflow:hidden}
@@ -57,16 +47,16 @@ body:has(.expanded-table){overflow:hidden}
 .msg-head button.btn{padding:6px 8px;font-size:.78rem;min-height:36px}
 .msg-head{flex-wrap:wrap;gap:6px}.msg-head>div{flex:1;min-width:95px;overflow-wrap:anywhere}
 .msg-head>div b{white-space:normal}#chat-results .msg-row{margin-block:10px}
-@media(max-width:520px){.msg-head{padding:6px!important}.msg-head .btn{padding:4px!important;min-width:0}.msg-head>div b{font-size:.82rem}.trend>div{gap:6px;grid-template-columns:54px 1fr 1fr}.trend small{font-size:.73rem}.calendar{gap:3px}.calendar button{font-size:.8rem}}
+@media(max-width:520px){.msg-head{padding:6px!important}.msg-head .btn{padding:4px!important;min-width:0}.msg-head>div b{font-size:.82rem}}
 :root.dark{color-scheme:dark;--surface:#172b44;--ink:#e5f0ff;--line:#38516a;--bg:#0d1d31;--sub:#c4d7ed;--muted:#b4cbe3;--primary:#87c9ff;--primary-dark:#9edbff;--pale:#233f5f}
-.dark :is(.panel,.sidebar,.topbar,.nav-link,.brand,dialog,.dialog-head,.dialog-actions,.dialog-content,.input,input,select,.tbl td,.tbl tr,.tbl-wrap,.msg-head,.msg-compose,.msg-directory,.msg-contact,#task-alerts,.btn,.upload-zone,.home-shortcuts a,.module-tabs a,.pay-stat,.msg-row,.form-card,.note,.msg-controls,.msg-tip,.work-fold){color:var(--ink)!important;background:var(--surface)!important;border-color:var(--line)!important}
+.dark :is(.panel,.sidebar,.topbar,.nav-link,.brand,dialog,.dialog-head,.dialog-actions,.dialog-content,.input,input,select,.tbl td,.tbl tr,.tbl-wrap,.msg-head,.msg-compose,.msg-directory,.msg-contact,#task-alerts,.btn,.upload-zone,.home-shortcuts a,.module-tabs a,.pay-stat,.msg-row,.form-card,.note,.msg-tip,.work-fold){color:var(--ink)!important;background:var(--surface)!important;border-color:var(--line)!important}
 .dark :is(.msg-thread,.msg-empty,.tbl th,.nav-link:hover,.nav-link[aria-current],.msg-contact:hover,.msg-contact[aria-pressed=true],.module-tabs a[aria-current],.msg-row.mine){color:var(--ink)!important;background:var(--pale)!important}
 .dark :is(.btn.primary,.msg-icon#msg-send){background:#0758af!important;color:white!important}
-.dark :is(h1,h2,h3,.field,.body-copy,.hero-copy p,.nav-folder summary,.institution,.icon-btn,.exit-link,.breadcrumb,.breadcrumb strong,.msg-row time,.msg-file,.msg-contact small,.task-reminder b,.prefs small,.pay-stat strong,.trend>div>div,.dash a strong,.note,.msg-head small){color:var(--ink)!important}
+.dark :is(h1,h2,h3,.field,.body-copy,.hero-copy p,.nav-folder summary,.institution,.icon-btn,.exit-link,.breadcrumb,.breadcrumb strong,.msg-row time,.msg-file,.msg-contact small,.task-reminder b,.prefs small,.pay-stat strong,.dash a strong,.note,.msg-head small){color:var(--ink)!important}
 .dark .btn:hover{border-color:var(--primary)!important}
 .dark :is(.msg-compose textarea,.msg-attachment,.metric,.table-tools,.upload-config,.page-bar,.att-stats>div){background:var(--bg)!important;color:var(--ink)!important}
 body:has(.msg.panel) #task-alerts{display:none}
-.dark :is(.nav-folder>summary,.topbar .icon-btn,.task-reminder small,.task-reminder b,.msg-author,#msg-self,#msg-info,#msg-status,#msg-empty,.msg-tip,.msg-head,#msg-attachment,.msg-file,.msg-receipt,.msg-text,.chat-tools button,#task-alerts){color:var(--ink)!important;background:transparent!important}
+.dark :is(.nav-folder>summary,.topbar .icon-btn,.task-reminder small,.task-reminder b,.msg-author,#msg-info,#msg-status,#msg-empty,.msg-tip,.msg-head,#msg-attachment,.msg-file,.msg-receipt,.msg-text,.chat-tools button,#task-alerts){color:var(--ink)!important;background:transparent!important}
 .dark :is(#task-alerts,#msg-attachment,.nav-folder>summary:hover,.nav-folder[open]>summary,.topbar .icon-btn,#msg-reply){background:var(--pale)!important}
 .dark .msg-row .chat-tools button:hover{color:var(--primary)!important}
 .dark :is(input,textarea)::placeholder{color:#a3b9d2}
@@ -83,5 +73,19 @@ body:has(.msg.panel) #task-alerts{display:none}
  #pay-list .tbl td:nth-child(2) button{min-height:34px}
  #pay-list .tbl td:nth-child(n){max-width:none}
 }
-@media(max-width:1020px){:is(#task-rows,#user-list) .tbl-wrap:not(.expanded-table){max-height:none}}
+@media(max-width:1020px){:is(#task-rows,#user-list) .tbl-wrap{max-height:none}}
 @media(max-width:520px){#msg-text::placeholder{font-size:.83rem}.msg-compose{gap:5px;padding-inline:6px}.dash>a:last-child:nth-child(odd){grid-column:1/-1}}
+.preferences{max-width:800px;overflow:hidden}
+.preference{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;width:100%;gap:16px;padding:21px 22px;text-align:left;color:var(--ink)}
+.preference+.preference{border-top:1px solid var(--line)}
+.preference:hover{background:var(--bg)}
+.preference:focus-visible{outline-offset:-4px}
+.preference small{display:block;color:var(--sub);font-size:.87rem;margin-top:3px}
+.preference>.ico{justify-self:center;width:44px;color:var(--sub)}
+.pref-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--pale);color:var(--primary)}
+.pref-icon .ico{height:22px;width:22px}
+.pref-toggle{width:44px;height:24px;border-radius:24px;background:#627992;padding:3px}
+.pref-toggle:after{content:"";display:block;width:18px;height:18px;border-radius:50%;background:white}
+.preference[aria-checked=true] .pref-toggle{background:#0675d6}
+.preference[aria-checked=true] .pref-toggle:after{transform:translateX(20px)}
+@media(max-width:520px){.preference{padding:16px 12px;gap:10px}.pref-icon{width:32px;height:32px}.pref-icon .ico{width:19px;height:19px}.preference small{font-size:.8rem}}

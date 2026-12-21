@@ -16,15 +16,9 @@ const Mejoras=(()=>{
    $("#save-fav").onclick=()=>{pref("fav",Array.from(document.querySelectorAll("[data-fav]:checked"),b=>b.dataset.fav));shortcuts(root);$("#modal").close();};
   };
  }
- function report(rows,period){
-  const all=rows.filter(p=>!p.description.startsWith("⟦Papelera⟧ ")),inPeriod=all.filter(p=>p.date.startsWith(period));
-  const cash=all.flatMap(G.entries).filter(x=>x.date.startsWith(period));
-  return {cash:G.sum(cash,x=>x.amount),gross:G.sum(inPeriod,p=>p.total),count:inPeriod.length,dispute:G.sum(inPeriod,p=>p.dispute),balance:G.sum(inPeriod,G.balance),late:inPeriod.filter(p=>G.balance(p)>0&&p.due&&p.due<G.today()).length};
- }
  function dashboard(root){
   const q=s=>root.querySelector(s);
   root.innerHTML=`<section class="dash section"><a href="#pendientes">Mis tareas para hoy<strong id="day-count">…</strong></a><a href="#pendientes">Mis tareas vencidas<strong id="late-count">…</strong></a>${Portal.chat?'<a href="#mensajes">Mensajes sin leer<strong id="unread-count">…</strong></a>':""}</section>
-  ${Portal.level<=4?`<section class="panel section form-card"><div class="section-heading line"><h2>Facturación y recaudo</h2><div class="line"><input aria-label="Periodo" type="month" id="period" class="input" value="${G.today().slice(0,7)}"><button class="btn" id="all-time">Todo</button><button class="btn" id="reload-home">Actualizar</button></div></div><div id="totals" aria-live="polite">Consultando…</div></section>`:""}
   <section class="panel section form-card" id="favorites"></section>`;
   shortcuts(q("#favorites"));
   const tasks=()=>Portal.request("/api/pendientes").then(({tasks})=>{
@@ -35,26 +29,9 @@ const Mejoras=(()=>{
   tasks();
   const interval=setInterval(()=>{
    if(!root.isConnected){clearInterval(interval);return;}
-   if(!document.hidden){tasks();if(q("#reload-home")&&!q("#reload-home").disabled)load();}
+   if(!document.hidden)tasks();
   },60000);
   if(Portal.chat)Portal.request("/api/chat?resumen=1").then(r=>q("#unread-count").textContent=r.unread).catch(()=>q("#unread-count").textContent="Sin conexión");
-  if(!q("#totals"))return;
-  const period=q("#period"),out=q("#totals");
-  let rows=[];
-  const draw=()=>{
-   const month=period.value,r=report(rows,month),last=month||G.today().slice(0,7);
-   const months=Array.from({length:6},(_,i)=>{const d=new Date(last+"-01T12:00Z");d.setUTCMonth(d.getUTCMonth()+i-5);const k=d.toISOString().slice(0,7);return {k,...report(rows,k)};});
-   const maximum=Math.max(1,...months.flatMap(x=>[Number(x.cash),Number(x.gross)])),prev=months.at(-2);
-   out.innerHTML=`<div class="dash">${[["Recaudado",G.money(r.cash)],["Por cobrar",G.money(r.balance)],["Valor glosado",G.money(r.dispute)],["Facturas",r.count],["Vencidas con saldo",r.late]].map(([k,v])=>`<a href="#control-pagos">${k}<strong>${v}</strong></a>`).join("")}</div>
-   <p class="detail">El recaudo se agrupa por fecha de pago. Los demás valores corresponden a las facturas emitidas ${month?"en el mes elegido":"en todos los periodos"}, con su saldo actual.</p>
-   <h3>Últimos seis meses</h3><div class="trend">${months.map(v=>`<div><b>${v.k}</b>${["gross","cash"].map(k=>`<div><i style="width:${100*Number(v[k])/maximum}%"></i><small>${k==="gross"?"Facturado":"Recibido"} ${G.money(v[k])}</small></div>`).join("")}</div>`).join("")}</div>
-   <p class="detail">Variación del recaudo en ${last} frente a ${prev.k} · ${G.money(months.at(-1).cash-prev.cash)}</p>`;
-  };
-  const load=async()=>{q("#reload-home").disabled=true;period.disabled=q("#all-time").disabled=true;
-   try{rows=(await Registro.request("/api/pagos")).payments;draw();period.disabled=q("#all-time").disabled=false;}
-   catch(e){out.textContent=e.message;}finally{q("#reload-home").disabled=false;}
-  };
-  period.onchange=draw;q("#all-time").onclick=()=>{period.value="";draw();};q("#reload-home").onclick=()=>{load();tasks();};load();
  }
  function search(){
   modal("Buscar",'<input id="find" class="input" type="search" placeholder="Módulo, factura o tarea"><div id="matches"></div>');
@@ -122,6 +99,30 @@ const Mejoras=(()=>{
    };
   };sel.onchange();
  }
+ function applyTheme(dark){
+  document.documentElement.classList.toggle("dark",dark);
+  document.querySelector("#night")?.setAttribute("aria-checked",String(dark));
+ }
+ function settings(root){
+  root.innerHTML=`<section class="section panel preferences" aria-label="Preferencias de la cuenta">
+   <button type="button" class="preference" id="sec" aria-labelledby="security-label" aria-describedby="security-hint" aria-haspopup="dialog">
+    <span class="pref-icon">${ic("shield")}</span>
+    <span><strong id="security-label">Seguridad</strong><small id="security-hint">Gestiona tus sesiones, el tiempo de inactividad y la verificación en dos pasos.</small></span>
+    ${ic("right")}
+   </button>
+   <button type="button" class="preference" role="switch" id="night" aria-checked="false" aria-labelledby="dark-label" aria-describedby="dark-hint">
+    <span class="pref-icon"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg></span>
+    <span><strong id="dark-label">Modo oscuro</strong><small id="dark-hint">La apariencia se guarda para tu cuenta en este navegador.</small></span>
+    <span class="pref-toggle" aria-hidden="true"></span>
+   </button></section>`;
+  root.querySelector("#sec").onclick=security;
+  const toggle=root.querySelector("#night");
+  applyTheme(!!pref("dark"));
+  toggle.onclick=()=>{
+   const enabled=toggle.getAttribute("aria-checked")!=="true";
+   pref("dark",enabled);applyTheme(enabled);
+  };
+ }
  function mount(user){
   idle=user.idle||30;
   for(const name of ["pointerdown","keydown","wheel","touchstart","pointermove"])document.addEventListener(name,()=>{if(Date.now()-last>=idle*60000){Access.lock();return;}last=Date.now();},{passive:true});
@@ -134,12 +135,11 @@ const Mejoras=(()=>{
   const bar=$(".topbar");
   bar.insertAdjacentHTML("afterbegin",'<button id="collapse" class="icon-btn" aria-label="Plegar o desplegar menú">'+ic("menu")+'</button>');
   $("#mi-cuenta").insertAdjacentHTML("beforebegin",'<button id="finder" class="icon-btn" aria-label="Buscar" title="Buscar · Ctrl K">'+ic("search")+'</button>');
-  $(".sidebar-content").insertAdjacentHTML("beforeend",`<div class="prefs"><button id="sec">${ic("shield")}Seguridad</button><button id="night"></button><button id="install">${ic("download")}Instalar aplicación</button><small id="network" role="status"></small></div>`);
-  $("#finder").onclick=search;$("#sec").onclick=security;$("#install").onclick=Instalar.open;
+  $(".sidebar-content").insertAdjacentHTML("beforeend",`<div class="prefs"><button id="install">${ic("download")}Instalar aplicación</button><small id="network" role="status"></small></div>`);
+  $("#finder").onclick=search;$("#install").onclick=Instalar.open;
   $("#collapse").onclick=()=>document.documentElement.classList.toggle("collapsed");
-  function theme(v){document.documentElement.classList.toggle("dark",!!v);$("#night").textContent=v?"☀  Modo claro":"☾  Modo oscuro";}
-  theme(pref("dark"));$("#night").onclick=()=>{const v=!document.documentElement.classList.contains("dark");pref("dark",v);theme(v);};
-  const net=()=>{$("#network").textContent=navigator.onLine?"En línea":"Sin conexión";document.body.classList.toggle("offline",!navigator.onLine);};
+  applyTheme(!!pref("dark"));
+  const net=()=>{$("#network").textContent=navigator.onLine?"Conexión activa":"Sin conexión";document.body.classList.toggle("offline",!navigator.onLine);};
   window.addEventListener("online",net);window.addEventListener("offline",net);net();
   document.addEventListener("keydown",e=>{
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("#modal").open){e.preventDefault();search();}
@@ -149,7 +149,7 @@ const Mejoras=(()=>{
    for(const wrap of document.querySelectorAll(".tbl-wrap:not([data-tools])")){
     const t=wrap.querySelector("table");if(!t)continue;
     wrap.dataset.tools="1";
-    if(!wrap.closest("[data-no-expand]")){
+    if(wrap.classList.contains("guide948-scroll")){
      const b=document.createElement("button");b.type="button";b.className="expand-table";b.textContent="⛶  Ampliar tabla";
      b.onclick=()=>{b.textContent=wrap.classList.toggle("expanded-table")?"✕  Cerrar":"⛶  Ampliar tabla";};
      wrap.prepend(b);
@@ -198,5 +198,5 @@ const Mejoras=(()=>{
   })();
   return {save,clear};
  }
- return {undo,draft,dashboard,mount,pref,report,security};
+ return {undo,draft,dashboard,settings,mount,pref,security};
 })();

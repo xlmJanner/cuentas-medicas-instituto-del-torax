@@ -33,12 +33,12 @@ test("contactos, texto, adjunto, grabación previa y cierre de micrófono",async
  stopped=false;await q("#msg-mic").onclick();chat.leave();assert.ok(stopped);
 });
 test("grupo, lectura solo en primer plano, presencia y avisos",async()=>{
- let focused=false,read=0,refresh,receipt,silenced=false;
+ let focused=false,read=0,refresh,receipt,silenced=false,failChange=false;
  const nodes={},q=id=>nodes[id]??=elem();
  function elem(){return {value:"",scrollHeight:50,clientHeight:50,scrollTop:0,isConnected:true,classList:{add(){},remove(){}},append(el){if(el?.className==="msg-receipt")receipt=el;},setAttribute(){},querySelector:q};}
  const doc={createElement:elem,hidden:false,hasFocus:()=>focused,querySelector:id=>id.startsWith("#msg-")?q(id):null,addEventListener(){}};
  const api={request:async(path,opts)=>{
-  if(path.startsWith("/api/chat/presencia"))return {muted:silenced=JSON.parse(opts.body).muted};
+  if(path.startsWith("/api/chat/presencia")){assert.equal(opts.method,"PATCH");if(failChange)throw Error("Sin conexión");return {muted:silenced=JSON.parse(opts.body).muted};}
   if(path.startsWith("/api/chat/familia")){
    if(opts?.method==="PATCH"){read++;return {};}
    return {me:"uno",messages:path.includes("?")?[]:[{id:1,sender:"uno",content:"Hola",created:1},{id:2,sender:"dos",author:"Ana",content:"Buenos días",created:2}],readers:focused?[{joined:0,upto:1}]:[]};
@@ -52,11 +52,18 @@ test("grupo, lectura solo en primer plano, presencia y avisos",async()=>{
  await new Promise(setImmediate);assert.equal(read,0);assert.match(receipt.textContent,/Sin leer/);
  focused=true;refresh();await new Promise(setImmediate);
  assert.equal(read,1);assert.match(receipt.textContent,/Leído por 1/);
- await q("#msg-mute").onclick();assert.equal(silenced,true);assert.match(q("#msg-self").textContent,/No molestar/);
+ const self=q("#msg-self");
+ assert.equal(self.value,"online");assert.ok(!self.disabled);
+ const choose=async value=>{self.value=value;await self.onchange({target:self});await new Promise(setImmediate);};
+ await choose("muted");assert.equal(silenced,true);assert.equal(self.value,"muted");
+ refresh();await new Promise(setImmediate);assert.equal(self.value,"muted");
+ failChange=true;await choose("online");assert.equal(self.value,"muted");assert.match(q("#msg-notice").textContent,/Sin conexión/);
+ failChange=false;await choose("online");assert.equal(silenced,false);assert.equal(self.value,"online");assert.equal(q("#msg-notice").textContent,"");
 });
 
 test("Mensajes conserva No molestar sin controles ni permisos de avisos",()=>{
- assert.match(src,/id="msg-mute"/);
+ assert.doesNotMatch(src,/msg-mute|msg-controls/);
+ assert.match(src,/<select id="msg-self"[^>]*><option value="online">En línea<\/option><option value="muted">No molestar<\/option><\/select>/);
  assert.doesNotMatch(src,/msg-alert|msg-test|Activar avisos|Desactivar avisos|Probar aviso|Notification|pushManager|\/push/);
  assert.doesNotMatch(fs.readFileSync(__dirname+"/../mensajes-sw.js","utf8"),/showNotification/);
 });
