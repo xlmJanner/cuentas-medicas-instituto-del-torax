@@ -76,3 +76,13 @@ body:has(.msg.panel) #task-alerts{display:none}
 #task-rows td:first-child .step{grid-column:2}#task-rows td .detail{grid-column:2}
 @media(max-width:520px){#page .msg-head .btn{min-height:36px;font-size:.72rem}.msg-head .msg-icon{width:32px}}
 .update-app{position:fixed;right:12px;bottom:14px;max-width:calc(100vw - 24px);z-index:60}
+#task-alerts{position:static}
+@media(max-width:1220px){
+ #pay-list .tbl-wrap:not(.expanded-table){max-height:none}
+ #pay-list .tbl td:nth-child(2)>.line{grid-column:2;justify-content:flex-start;gap:5px}
+ #pay-list .tbl td:nth-child(2)>.see-invoice{text-align:left}
+ #pay-list .tbl td:nth-child(2) button{min-height:34px}
+ #pay-list .tbl td:nth-child(n){max-width:none}
+}
+@media(max-width:1020px){:is(#task-rows,#user-list) .tbl-wrap:not(.expanded-table){max-height:none}}
+@media(max-width:520px){#msg-text::placeholder{font-size:.83rem}.msg-compose{gap:5px;padding-inline:6px}.dash>a:last-child:nth-child(odd){grid-column:1/-1}}
