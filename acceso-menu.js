@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261220-3";
+  const sessionKey="torax-session-v3", version="20261220-8";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -56,15 +56,15 @@ const Access=(()=>{
     const parsed=new DOMParser().parseFromString(await page.text(),"text/html");
     const body=document.body;
     body.replaceChildren(...Array.from(parsed.body.childNodes,node=>document.importNode(node,true)));
-    body.className="";body.dataset.user=user.username;body.dataset.level=user.level;body.dataset.archive=String(user.filesEnabled===true);
+    body.className="";body.dataset.uid=user.id;body.dataset.denied=JSON.stringify(user.level===1?[]:user.denied||[]);body.dataset.user=user.username;body.dataset.level=user.level;body.dataset.archive=String(user.filesEnabled===true);
     body.querySelector("#usuario-menu").textContent=user.name;
     body.querySelector(".account-chip")?.remove();
-    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js","asistencia.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"informes.js","pagos.js","productividad.js","workspace.js","mensajes.js","guia-facturacion.js","app.js"]){
-      await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=bad;document.head.append(s);});
+    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js","asistencia.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"gestion.js","portal.js","datos.js","informes.js","pagos.js","productividad.js","workspace.js","mensajes.js","guia-facturacion.js","app.js"]){
+      await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=()=>bad(Error("No se pudo cargar "+file));document.head.append(s);});
     }
-    document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");token="";location.replace(address.href);}};
+    document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");try{for(const k of ["pago","tarea"])sessionStorage.removeItem("cm.form."+k);}catch{}token="";location.replace(address.href);}};
     const own=document.querySelector("#mi-cuenta");own.hidden=user.level>2;if(user.level<=2)own.onclick=profile;
-    Mensajes.start();Productivity.mountTasks();Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
+    Mejoras.mount(user);if(Portal.chat)Mensajes.start();Productivity.mountTasks();Workspace.record("Inicio de sesión");Workspace.startUpdates(version);
   }
   function profile(){
     if(!me||me.level>2)return;
@@ -112,7 +112,9 @@ const Access=(()=>{
       }else{
         if(temporaryLogin&&pass.value!==confirm.value)throw Error("Las contraseñas no coinciden.");
         const credentials=temporaryLogin?{...temporaryLogin,replacement:pass.value}:{username:form.elements.username.value,password:pass.value};
+        if(!document.querySelector("#otp").hidden)credentials.code=form.elements.code.value.trim();
         const d=await call("/api/login",credentials);
+        if(d.factorRequired){document.querySelector("#otp").hidden=false;form.elements.code.required=true;form.elements.code.focus();feedback.textContent="Escribe el código de tu aplicación de autenticación.";return;}
         if(d.changeRequired){
           temporaryLogin=credentials;
           for(const toggle of form.querySelectorAll('.eye-control[aria-pressed="true"]'))toggle.click();
@@ -129,12 +131,25 @@ const Access=(()=>{
           pass.focus();return;
         }
         temporaryLogin=null;token=d.token;me=d.user;tabWrite(token);
-        let warning="";
+        let warning=d.recovered?"Usaste tu código de recuperación. Configura nuevamente la verificación en Seguridad.":"";
         if(form.elements.recordar.checked){try{activeCookie=await Dispositivo.remember(token);}catch{warning="Ingresaste, pero este navegador no permitió recordar la sesión.";}}
         if(!form.elements.recordar.checked)Dispositivo.forget();
         form.reset();await start(me);if(warning)notify(warning);}
-    }catch(error){feedback.textContent=error.message==="Failed to fetch"?"No se pudo conectar con el servicio de cuentas.":error.message;if(restoring){button.hidden=false;button.textContent="Reintentar conexión";}}finally{button.disabled=false;}
+    }catch(error){if(!form.isConnected){document.body.replaceChildren();const txt=document.createElement("p"),retry=document.createElement("button");txt.textContent="Se interrumpió la carga del panel.";retry.className="btn";retry.textContent="Reintentar";retry.onclick=()=>location.reload();document.body.append(txt,retry);return;}feedback.textContent=error.message==="Failed to fetch"?"No se pudo conectar con el servicio de cuentas.":error.message;if(restoring){button.hidden=false;button.textContent="Reintentar conexión";}}finally{button.disabled=false;}
   };
   if(restoring)form.onsubmit({preventDefault(){}});
-  return {response,showInvite};
+  let locking=false;
+  function lock(){
+   if(locking)return;locking=true;
+   const old=token;tabWrite("");Dispositivo.forget(activeCookie);token="";
+   try{for(const k of ["pago","tarea"])sessionStorage.removeItem("cm.form."+k);}catch{}
+   document.body.replaceChildren();
+   fetch(service+"/api/salir",{method:"POST",headers:{Authorization:"Bearer "+old},credentials:"omit",keepalive:true}).catch(()=>{});
+   location.replace(address.href);
+  }
+  async function draftKey(){
+   const raw=await crypto.subtle.importKey("raw",new TextEncoder().encode(token),"HKDF",false,["deriveKey"]);
+   return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:new TextEncoder().encode("drafts"),info:new TextEncoder().encode(me.id)},raw,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  }
+  return {response,showInvite,lock,draftKey};
 })();

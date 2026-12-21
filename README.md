@@ -6,6 +6,24 @@ Al recargar, la sesión de la pestaña se restaura automáticamente mientras sig
 
 La cuenta principal define su contraseña mediante un enlace privado de activación. En **Mi cuenta** puede cambiar su nombre, nombre de usuario, correo y contraseña. Al crear un compañero en **Usuarios y permisos**, se genera un enlace personal de un solo uso válido durante 24 horas. El administrador puede generar uno nuevo desde **Editar**. Cada consulta de autorización se verifica en el servicio de cuentas.
 
+## Versión 20261220-8 · Gestión del equipo
+
+La interfaz se publica en GitHub Pages desde main. La rama fuentes contiene el Worker, sus pruebas y una copia editable de la interfaz. Para verificar los dos componentes usa Node 24 y ejecuta `node --test tests/*.cjs` en main y `node scripts/compilar.mjs && node --test tests/*.mjs` en fuentes. El servicio y el sitio se publican por separado, primero el servicio. Usa únicamente datos ficticios en pruebas y nunca subas secretos, exportaciones reales o soportes a Git.
+
+* En Inicio se muestra el mes en Bogotá. El recaudo se suma por fecha de cada abono. Los demás indicadores usan la fecha de emisión y el saldo actual. Todo incluye todos los periodos. La papelera queda excluida.
+* En Control de pagos la fecha de pago sin abonos representa el neto completo. Al registrar abonos se calcula la fecha al alcanzar el neto. Un exceso queda en revisión y no compensa otras deudas. Se puede marcar revisión manual. El vencimiento es opcional y se define por factura. La glosa y su observación se gestionan dentro de la factura. Pulsa el número para consultar el historial y recuperar versiones en el formulario. Se requiere guardar para confirmar. Las versiones detalladas comienzan con esta actualización.
+* Importar Excel revisa la primera hoja antes de confirmar. El guardado es por fila. Si se interrumpe, comprueba las ya guardadas y exclúyelas al reintentar. Se admiten hasta 100 abonos por factura. Los soportes admiten hasta 10 MB cada uno. Las tareas y sus soportes son privados.
+* Los cruces se procesan en el dispositivo. Las configuraciones se guardan por usuario, navegador y firma de encabezados. Verifica la clave sugerida antes de cruzar. La normalización es opcional y puede unir identificadores distintos. La separación de nombres requiere revisar los apellidos compuestos. La primera infancia abarca edades enteras de 0 a 5 años. Verifica el esquema de tu reporte antes de exportar.
+* Los mensajes usan consultas periódicas, con menor frecuencia cuando la página está oculta. Las vistas previas incluyen imágenes, audio, video, texto, XLSX y PDF cuando el visor del navegador lo permita. No se habilitan notificaciones externas.
+* En Seguridad, configura el autenticador por clave manual y guarda el código de recuperación en un lugar privado. Usar ese código desactiva el factor y requiere configurarlo otra vez. La inactividad inicial es de 30 minutos por usuario. El límite de la sesión es de ocho horas. Las restricciones adicionales de nivel 1 solo quitan permisos. Los archivos que el usuario ya tenga en su dispositivo permanecen bajo su control.
+* El primer acceso al panel por día de Bogotá solicita una instantánea cifrada por bloques en almacenamiento de objetos. El nivel 1 puede consultar la última copia confirmada en Seguridad. Incluye facturas, tareas, directorio básico y referencias de soportes. No incluye mensajes, credenciales, archivos de trabajo ni los binarios adjuntos. No es una réplica integral ni una copia independiente del proveedor. Mantén la clave del servidor en el gestor de secretos. La recuperación ordinaria se realiza por la papelera o el historial, la recuperación ante desastre requiere intervención técnica.
+* La aplicación instalable usa el mismo inicio de sesión. Solo se conserva en caché una página de aviso sin conexión. Los borradores de facturas y tareas se cifran para la pestaña actual y se descartan al cerrar sesión. Los archivos de trabajo, chats sin enviar y cambios en otras pantallas no se recuperan al recargar. Instala desde el menú o desde el navegador.
+
+
+## Registro histórico de las versiones anteriores
+
+Las siguientes notas reflejan entregas anteriores. Para la operación actual se aplica la sección 20261220-8.
+
 | Nivel | Funciones |
 | --- | --- |
 | 1 | Todas las operaciones y administración de niveles 1 a 5 |

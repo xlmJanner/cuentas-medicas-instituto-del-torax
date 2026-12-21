@@ -67,14 +67,14 @@ const Asistencia=(()=>{
   if(/^\d{1,3}(?:[.,]\d{3})+$/.test(raw))return raw.replace(/[.,]/g,"");
   return raw.replace(/^(\d+)[.,]0+$/,"$1").replace(/[.\-‐‑–]/g,"");
  }
- function combine(slots,expand=false){
+ function combine(slots,expand=false,progress){
   const people=new Map();
   let diabetesAttended=0,hypertensionAttended=0;
   let missing=0,extra=0,repeated=0,invalid=0,visits=0,max=2,yearTotal=0,noService=0,badAuth=0,conflicts=0,unmarked=0;
   slots.forEach((s,i)=>{
    const cols=[s.doc,s.type,s.sex,...(i===2?[s.first,s.second,s.visit,s.service,s.auth]:[s.name,s.age,s.phone,s.address,s.risk])].filter(c=>c>=0);
    if(!(s.doc>=0)||i===2&&!(s.auth>=0)||new Set(cols).size!==cols.length)throw Error("Revisa las columnas de "+sources[i]+". Elige columnas distintas para cada campo.");
-   for(const {v} of s.base.rows){
+   for(const {v} of s.base.rows){progress?.();
     const id=documentId(v[s.doc]),type=norm(cell(v,s.type));
     if(!id){missing++;continue;}
     const key=/^\d+$/.test(id)?id.replace(/^0+(?=\d)/,""):id;
@@ -222,11 +222,11 @@ const Asistencia=(()=>{
    try{
     if(!await Portal.authorize("cruce")||rev!==revision||!button.isConnected)return;
     if(slots.some(s=>s.base&&!s.base.rows.length)&&!confirm("Hay hojas sin registros. ¿Deseas continuar con las bases vacías seleccionadas?"))return;
-    const data=combine(slots,q("expand").checked);
+    const data=await Datos.calculate("att",slots,{expand:q("expand").checked});if(rev!==revision||!button.isConnected)return;
     Workspace.record("Cruce",data.total);
     const {rows,counts,invalid,missing,extra,repeated}=data;
     q("msg").textContent=[...slots.slice(0,2).map((s,i)=>s.risk<0?"Falta seleccionar la columna de riesgo en "+sources[i]+".":""),data.unmarked&&data.unmarked+" pacientes sin clasificación de riesgo.",data.conflicts&&data.conflicts+" pacientes con varias clasificaciones de riesgo. Se muestran separadas por /.",missing&&missing+" filas sin número de documento excluidas.",extra&&extra+" filas de Atenciones sin paciente en las dos bases de origen.",invalid&&invalid+" citas sin fecha válida. Se reconoce la asistencia, pero se excluyen del conteo anual.",data.noService&&data.noService+" pacientes sin prestación en la atención más reciente. Revisa Prestación DESC y la fecha.",repeated&&repeated+" filas agrupadas por ID de cita."].filter(Boolean).join(" ");
-    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Diabetes en Atenciones",data.diabetesAttended],["Hipertensión en Atenciones",data.hypertensionAttended],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><p class="body-copy">Los conteos por diagnóstico incluyen a quienes tienen ambas marcas. Cada documento cuenta una sola vez por diagnóstico, aunque tenga varias citas.</p><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
+    q("result").innerHTML='<div class="att-stats">'+[["Pacientes",data.total],["Pendientes de asistencia",rows[1].length-1],["Asistencia",data.total?((rows[0].length-1)*100/data.total).toFixed(1)+" %":"—"],["Solo hipertensión",counts[1]],["Solo diabetes",counts[2]],["Ambas",counts[3]],["Diabetes en Atenciones",data.diabetesAttended],["Hipertensión en Atenciones",data.hypertensionAttended],["Citas 2026",data.yearTotal]].map(([k,v])=>'<div>'+k+'<strong>'+v.toLocaleString("es-CO")+'</strong></div>').join("")+'</div><p class="body-copy">Los conteos por diagnóstico incluyen a quienes tienen ambas marcas. Cada documento cuenta una sola vez por diagnóstico, aunque tenga varias citas.</p><div class="actions">'+titles.map((t,i)=>'<button class="btn" id="att-tab'+i+'">'+t+' ('+(rows[i].length-1)+')</button>').join("")+(Portal.canExport?'<button class="btn primary" id="att-save">Descargar Excel</button>':'')+'</div><div id="att-table"></div><div class="actions"><button class="btn" id="att-prev">Anterior</button><span id="att-page"></span><button class="btn" id="att-next">Siguiente</button></div>';
     let tab=rows[0].length>1?0:1,page=0;
     function draw(){
      const list=rows[tab],pages=Math.max(1,Math.ceil((list.length-1)/25));

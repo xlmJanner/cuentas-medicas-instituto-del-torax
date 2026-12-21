@@ -28,13 +28,23 @@ const Informes=(()=>{
   };
   function begin(){
    body="";rect(20,63,".035 .16 .32");rect(83,3,".04 .72 .70");
-   label(46,41,"INSTITUTO DEL TÓRAX S.A.S.    /    CUENTAS MÉDICAS",9,true,".58 .88 1");
-   label(46,69,title,20,true,"1 1 1");
+   body+="1 1 1 rg 48 531 9 29 re f 38 541 29 9 re f .58 .88 1 rg 61 556 6 6 re f\n";
+   label(79,41,"INSTITUTO DEL TÓRAX S.A.S.    /    CUENTAS MÉDICAS",9,true,".58 .88 1");
+   label(79,69,title,20,true,"1 1 1");
    label(600,41,"FECHA DE EXPORTACIÓN",8,true,".58 .88 1");
    label(600,63,stamp+"  ·  Colombia",10,false,"1 1 1");
    rect(92,28,".90 .95 .99");
    label(44,110,rows.length+" registros",10,true,".035 .26 .52");
    label(164,110,summary,10,true,".02 .34 .34");
+   const col=headers.indexOf("Estado"),counts=new Map();
+   if(col>=0){
+    for(const row of rows){const status=String(row[col]).split(/\s+\d{4}-/)[0];counts.set(status,(counts.get(status)||0)+1);}
+    let left=31;
+    for(const [status,count] of counts){
+     const color=({"Pagada":".03 .55 .4","Completada":".03 .55 .4","Pago parcial":".96 .55 .1","Vencida":".5 .25 .72","En revisión":".13 .48 .86"}[status]||".81 .22 .29");
+     const width=780*count/rows.length;body+=color+" rg "+left+" 469 "+width+" 4 re f\n";left+=width;
+    }
+   }
    rect(128,32,".05 .28 .52");let x=31;
    headers.forEach((h,i)=>{wrap(h,widths[i]).forEach((s,j)=>label(x+5,141+j*10,s,8,true,"1 1 1"));x+=widths[i];});
    y=160;

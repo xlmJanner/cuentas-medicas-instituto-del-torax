@@ -1,7 +1,7 @@
 const fs=require("node:fs"),assert=require("node:assert/strict"),test=require("node:test");
 const read=n=>fs.readFileSync(__dirname+"/../"+n+".js","utf8");
 const Portal={canExport:true,request:async()=>({})};
-const task=(done=false)=>({title:"↻ Semanal · RIPS Medicina",due:"2026-12-31",id:"abc",priority:"Alta",done});
+const task=(done=false)=>({canEdit:true,title:"↻ Semanal · RIPS Medicina",due:"2026-12-31",id:"abc",priority:"Alta",done});
 function fixture(list){
  const Registro={request:async(path,m,data)=>{
  if(!m)return {tasks:structuredClone(list)};
@@ -25,11 +25,11 @@ test("finalizar, tarea única y solo lectura",async()=>{
  }
 });
 test("papelera reversible y totales",async()=>{
- const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
+ const payment={canEdit:true,canDelete:true,invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
  let row={...payment},approved=false;
- const nodes={},q=s=>nodes[s]??={value:"",selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
  const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:[row]}};
- const pay=Function("Portal","Registro","document","esc","notify","confirm",read("pagos")+";return ControlPagos")(Portal,reg,doc,String,()=>{},()=>approved);
+ const pay=Function("Portal","Registro","document","esc","notify","confirm",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")(Portal,reg,doc,String,()=>{},()=>approved);
  await pay.render({replaceChildren(){}});
  const click=()=>q("#pay-list").onclick({target:{closest:()=>({dataset:{trash:"0"}})}});
  await click();assert.equal(row.version,1);approved=true;await click();assert.match(row.description,/Papelera/);assert.doesNotMatch(q("#pay-list").innerHTML,/F-01/);assert.doesNotMatch(q("#pay-summary").innerHTML,/980/);
@@ -44,4 +44,51 @@ test("febrero corto mantiene el día original",async()=>{
 test("PDF paginado y caracteres en español",()=>{
  const pdf=Function(read("informes")+";return Informes")().build("Control",["Factura","Descripción"],[200,580],Array.from({length:80},()=>["XX","Prueba (á)"]));
  assert.ok(pdf.startsWith("%PDF"));assert.ok(pdf.includes("28e129"));assert.ok(pdf.match(/\/Type \/Page /g).length>1);
+});
+
+async function payments(canExport,flags,canDelete=false){
+ const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
+ let row={...payment},approved=false;
+ const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
+ const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
+ const pay=Function("Portal","Registro","document","esc","notify","confirm",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")({canExport},reg,doc,String,()=>{},()=>approved);
+ await pay.render({replaceChildren(){}});
+return q;
+}
+test("solo consulta por perfil o por factura",async()=>{
+ for(const [permission,flags] of [[false,[true]],[true,[false,false]]]){
+ const q=await payments(permission,flags),html=q("#pay-list").innerHTML;
+ assert.match(html,/<th>Usuario<\/th><\/tr>/);assert.match(html,/>Pendiente</);assert.doesNotMatch(html,/Acción|Solo consulta|Pendiente pago|pay-icon/);}
+});
+test("mixtas y filtro",async()=>{
+ const q=await payments(true,[false,true]),html=q("#pay-list").innerHTML;
+ assert.doesNotMatch(html,/<th>Acción/);assert.match(html,/data-edit="1"/);assert.doesNotMatch(html,/data-edit="0"/);
+ q("#pay-search").value="F-0";q("#pay-search").oninput();assert.doesNotMatch(q("#pay-list").innerHTML,/Acción|pay-icon/);
+});
+
+test("sin permiso explícito de eliminación se oculta la papelera",async()=>{
+ const q=await payments(true,[true]),html=q("#pay-list").innerHTML;
+ assert.match(html,/data-edit="0"/);
+ assert.doesNotMatch(html,/data-trash=/);
+});
+
+test("administración puede editar y enviar facturas del equipo a papelera",async()=>{
+ const q=await payments(true,[true],true);
+ assert.match(q("#pay-list").innerHTML,/data-trash="0"/);
+ assert.match(q("#pay-list").innerHTML,/data-edit="0"/);
+});
+
+test("solo hay avisos personales el día previsto y no hay segunda lista",async()=>{
+ const date="2026-12-15",item={due:date,canEdit:true,done:false};
+ const {todayOnly}=Function(read("productividad").replace("return {mountTasks,","return {todayOnly,mountTasks,")+";return Productivity")();
+ assert.equal(todayOnly(item,date),true);
+ for(const change of [{due:"2026-12-14"},{due:"2026-12-16"},{done:true},{canEdit:false}])assert.equal(todayOnly({...item,...change},date),false);
+ assert.doesNotMatch(read("app")+read("workspace")+read("productividad"),/notificaciones|function notifications/i);
+ assert.match(read("productividad"),/Recordatorios de hoy/);
+ assert.match(read("acceso-menu"),/Productivity\.mountTasks\(\)/);
+});
+test("retirar accesos y conservar cruce, vista previa, duplicados y Excel",()=>{
+ const src=read("app")+read("workspace");
+ assert.doesNotMatch(src,/Consulta de pacientes|Bases cargadas|Automatizaciones|#consulta|#bases|"automatizaciones"|"consulta"|"bases"/);
+ for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes"])assert.ok(src.includes(name));
 });
