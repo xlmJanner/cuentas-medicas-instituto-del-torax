@@ -135,11 +135,11 @@ const Mejoras=(()=>{
   const bar=$(".topbar");
   bar.insertAdjacentHTML("afterbegin",'<button id="collapse" class="icon-btn" aria-label="Plegar o desplegar menú">'+ic("menu")+'</button>');
   $("#mi-cuenta").insertAdjacentHTML("beforebegin",'<button id="finder" class="icon-btn" aria-label="Buscar" title="Buscar · Ctrl K">'+ic("search")+'</button>');
-  $(".sidebar-content").insertAdjacentHTML("beforeend",`<div class="prefs"><button id="install">${ic("download")}Instalar aplicación</button><small id="network" role="status"></small></div>`);
+  $(".sidebar-content").insertAdjacentHTML("beforeend",`<div class="prefs"><button id="install">${ic("download")}Instalar aplicación</button></div>`);
   $("#finder").onclick=search;$("#install").onclick=Instalar.open;
   $("#collapse").onclick=()=>document.documentElement.classList.toggle("collapsed");
   applyTheme(!!pref("dark"));
-  const net=()=>{$("#network").textContent=navigator.onLine?"Conexión activa":"Sin conexión";document.body.classList.toggle("offline",!navigator.onLine);};
+  const net=()=>document.body.classList.toggle("offline",!navigator.onLine);
   window.addEventListener("online",net);window.addEventListener("offline",net);net();
   document.addEventListener("keydown",e=>{
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!$("#modal").open){e.preventDefault();search();}

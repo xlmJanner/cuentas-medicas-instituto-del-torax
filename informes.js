@@ -29,13 +29,11 @@ const Informes=(()=>{
   return [...lines,line];
  }
  const paymentsTitle="Control de pagos";
- function build(title,headers,widths,rows,summary="",author="",city="",now=new Date()){
+ function build(title,headers,widths,rows,summary="",author="",now=new Date()){
   const pages=[],payments=title===paymentsTitle;
   const monetary=i=>payments&&i>=3&&i<=8;
   const boldColumn=i=>i===1||headers[i]==="Valor a pagar";
-  const day=now.toLocaleDateString("es-CO",{day:"numeric",month:"long",year:"numeric"});
-  const hour=now.toLocaleTimeString("es-CO",{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
-  const stamp=payments?[city,day,hour].filter(Boolean).join("  ·  "):now.toLocaleString("es-CO",{timeZone:"America/Bogota"});
+  const stamp=[now.getDate(),now.getMonth()+1,now.getFullYear()].map(n=>String(n).padStart(2,"0")).join("/");
   let body="",y=0;
   const rect=(top,h,color)=>{body+=color+" rg 31 "+(595-top-h)+" 780 "+h+" re f\n";};
   const label=(x,top,s,size=8,bold=false,color=".07 .17 .30")=>{
@@ -47,14 +45,12 @@ const Informes=(()=>{
    body+="1 1 1 rg 48 531 9 29 re f 38 541 29 9 re f .58 .88 1 rg 61 556 6 6 re f\n";
    label(79,41,"INSTITUTO DEL TÓRAX S.A.S.    /    CUENTAS MÉDICAS",9,true,".58 .88 1");
    label(79,69,title,20,true,"1 1 1");
+   right(797,41,"Fecha de Impresión",10,true,".58 .88 1");
+   right(797,66,stamp,15,true,"1 1 1");
    rect(92,28,".90 .95 .99");
    if(payments){
-    right(797,41,"FECHA DE EXPORTACIÓN",8,true,".58 .88 1");
-    right(797,63,stamp,Math.min(10,Math.floor(3950/measure(stamp,1,false))/10),false,"1 1 1");
     right(797,110,summary,10,true,".02 .34 .34");
    }else{
-    label(600,41,"FECHA DE EXPORTACIÓN",8,true,".58 .88 1");
-    label(600,63,stamp+"  ·  Colombia",10,false,"1 1 1");
     label(44,110,rows.length+" registros",10,true,".035 .26 .52");
     label(164,110,summary,10,true,".02 .34 .34");
    }
@@ -107,12 +103,9 @@ const Informes=(()=>{
  async function save(title,headers,widths,rows,summary){
   if(!Portal.canExport||!rows.length)return;
   try{
-   const payments=title===paymentsTitle;
-   const city=payments?await CiudadInforme.choose():"";
-   if(payments&&!city)return;
    if(!await Portal.authorize("exportacion"))return;
-   const author=payments?Portal.displayName:Portal.name;
-   const blob=new Blob([build(title,headers,widths,rows,summary,author,city)],{type:"application/pdf"});
+   const author=title===paymentsTitle?Portal.displayName:Portal.name;
+   const blob=new Blob([build(title,headers,widths,rows,summary,author)],{type:"application/pdf"});
    const url=URL.createObjectURL(blob),a=document.createElement("a");
    a.download=title.replaceAll(" ","_")+".pdf";a.href=url;document.body.append(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),30000);Productivity.record("Exportación",rows.length);

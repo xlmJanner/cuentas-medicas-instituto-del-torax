@@ -5,10 +5,8 @@
 .line>.field{flex:1 1 145px;min-width:0}
 .detail{display:block;font-size:.81rem;color:var(--sub);margin-block:6px;white-space:normal;overflow-wrap:anywhere}
 .prefs{border-top:1px solid var(--line);margin-top:15px;padding:10px 0}
-.prefs button,.prefs small{font-size:.84rem;font-weight:600;padding:10px;color:var(--sub);width:100%;border-radius:9px}
+.prefs button{font-size:.84rem;font-weight:600;padding:10px;color:var(--sub);width:100%;border-radius:9px}
 .prefs button:hover,.see-invoice:hover,.expand-table:hover{background:var(--pale)}
-.prefs small{color:#047256;display:block}.prefs small:before{content:"● ";font-size:12px}
-.offline #network{color:#ac2525}
 .offline .topbar:after{content:"Sin conexión · cambios sin sincronizar";position:fixed;bottom:0;left:0;right:0;text-align:center;padding:6px;background:#973228;color:white;z-index:91;font-size:.84rem}
 @media(min-width:901px){:root.collapsed{--side:0px}.collapsed #sidebar{display:none}}
 @media(max-width:900px){#collapse{display:none}}
@@ -51,7 +49,7 @@ body:has(.expanded-table){overflow:hidden}
 .dark :is(.panel,.sidebar,.topbar,.nav-link,.brand,dialog,.dialog-head,.dialog-actions,.dialog-content,.input,input,select,.tbl td,.tbl tr,.tbl-wrap,.msg-head,.msg-compose,.msg-directory,.msg-contact,#task-alerts,.btn,.upload-zone,.home-shortcuts a,.module-tabs a,.pay-stat,.msg-row,.form-card,.note,.msg-tip,.work-fold){color:var(--ink)!important;background:var(--surface)!important;border-color:var(--line)!important}
 .dark :is(.msg-thread,.msg-empty,.tbl th,.nav-link:hover,.nav-link[aria-current],.msg-contact:hover,.msg-contact[aria-pressed=true],.module-tabs a[aria-current],.msg-row.mine){color:var(--ink)!important;background:var(--pale)!important}
 .dark :is(.btn.primary,.msg-icon#msg-send){background:#0758af!important;color:white!important}
-.dark :is(h1,h2,h3,.field,.body-copy,.hero-copy p,.nav-folder summary,.institution,.icon-btn,.exit-link,.breadcrumb,.breadcrumb strong,.msg-row time,.msg-file,.msg-contact small,.task-reminder b,.prefs small,.pay-stat strong,.dash a strong,.note,.msg-head small){color:var(--ink)!important}
+.dark :is(h1,h2,h3,.field,.body-copy,.hero-copy p,.nav-folder summary,.institution,.icon-btn,.exit-link,.breadcrumb,.breadcrumb strong,.msg-row time,.msg-file,.msg-contact small,.task-reminder b,.pay-stat strong,.dash a strong,.note,.msg-head small){color:var(--ink)!important}
 .dark .btn:hover{border-color:var(--primary)!important}
 .dark :is(.msg-compose textarea,.msg-attachment,.metric,.table-tools,.upload-config,.page-bar,.att-stats>div){background:var(--bg)!important;color:var(--ink)!important}
 body:has(.msg.panel) #task-alerts{display:none}

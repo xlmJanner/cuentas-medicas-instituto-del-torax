@@ -51,7 +51,7 @@ const Productivity=(()=>{
  }
  const icons={
   later:["Posponer","M12 7v5l4 2M12 3a9 9 0 1 0 .1 0"],
-  docs:["Soportes","M5 3h10l4 4v14H5zM9 12h6M9 16h6"],
+  files:["Archivos anteriores","M5 3h10l4 4v14H5zM9 12h6M9 16h6"],
   "1":["Completar","M5 12l4 4L19 6"],
   "0":["Reabrir","M3 11a9 9 0 1 1 2 7M3 4v7h7"],
   edit:["Editar recordatorio","M4 16L16 4l4 4L8 20H4zM13 7l4 4"],
@@ -62,7 +62,7 @@ const Productivity=(()=>{
   const [label,path]=icons[op];
   return '<button type="button" class="task-icon" data-task="'+esc(t.id)+'" data-done="'+op+'" aria-label="'+label+'" title="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></button>';
  }
- const actions=(t,alert=false)=>'<span class="task-actions">'+icon(t,t.done?"0":"1")+icon(t,"edit")+(!alert&&!t.done?icon(t,"later"):"")+(!alert&&Portal.support?icon(t,"docs"):"")+(!alert&&recurring(t)&&!t.done?icon(t,"stop"):"")+(!alert?icon(t,"delete"):"")+'</span>';
+ const actions=(t,alert=false)=>'<span class="task-actions">'+icon(t,t.done?"0":"1")+icon(t,"edit")+(!alert&&!t.done?icon(t,"later"):"")+(!alert&&t.hasFiles&&Portal.support?icon(t,"files"):"")+(!alert&&recurring(t)&&!t.done?icon(t,"stop"):"")+(!alert?icon(t,"delete"):"")+'</span>';
  const badge=t=>'<span class="task-badge '+(t.done?"finished":due(t)?"urgent":"future")+'">'+state(t)+'</span>';
  const taskLabel=t=>esc(cleanTitle(t))+(recurring(t)?'<small class="weekly">↻ '+cycle(t)+'</small>':"");
  const serialize=fn=>navigator.locks?navigator.locks.request("torax-pendientes",fn):fn();
@@ -114,7 +114,8 @@ const Productivity=(()=>{
   const id=button.dataset.task,remove=button.dataset.done==="delete";
   if(!cache.some(t=>String(t.id)===id&&t.canEdit!==false))return;
   const t=cache.find(x=>String(x.id)===id),stop=button.dataset.done==="stop";
-  if(button.dataset.done==="docs")return Gestion.documents("pendientes",t);
+  if(button.dataset.done==="files")return t.hasFiles&&Portal.support&&Gestion.taskFiles(t);
+  if(!["0","1","stop","delete","later"].includes(button.dataset.done))return;
   if(button.dataset.done==="later"){
    modal("Posponer recordatorio",'<label class="field">Nueva fecha de aviso<input type="date" class="input" id="snooze" min="'+plus(today(),1)+'" value="'+plus(when(t)>today()?when(t):today(),1)+'"></label><small>Se conserva la fecha original de la serie.</small><button id="postpone" class="btn">Posponer</button><p id="snooze-note"></p>');
    $("#postpone").onclick=async()=>{try{const snooze=$("#snooze").value;if(snooze<=today())throw Error("Elige una fecha posterior a hoy.");await Registro.request("/api/pendientes/"+id,"PATCH",{version:t.version,snooze});$("#modal").close();await refreshTasks();}catch(err){$("#snooze-note").textContent=err.message;}};return;
