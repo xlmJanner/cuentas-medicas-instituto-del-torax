@@ -113,9 +113,17 @@ async function securityApi(req,env,me,m,sid){
  await auditEvent(db,uid,"seguridad");return {ok:true};
 }
 // Instantánea diaria al primer acceso. No se copian sesiones, contraseñas ni factores.
+function requestBackup(env,ctx){
+ // Ningún dato, ruta o fecha de la copia procede de la solicitud.
+ if(!ctx?.waitUntil)return;
+ ctx.waitUntil(securitySchema(env.DB).then(()=>dailyBackup(env)).catch(()=>{
+  console.error("No se pudo confirmar la copia diaria de gestión.");
+ }));
+}
 async function dailyBackup(env){
  if(!env.CHAT)fail(503,"Almacenamiento no disponible.");
  const db=env.DB,day=new Date(Date.now()-18000000).toISOString().slice(0,10);
+ if((await one(db,"SELECT finished FROM portal_backup WHERE day=?",day))?.finished)return;
  const claim=await run(db,"INSERT INTO portal_backup(day,started) VALUES(?,?) ON CONFLICT(day) DO UPDATE SET started=excluded.started WHERE finished=0 AND started<?",day,now(),now()-300);
  if(!claim.meta.changes)return;
  try{
@@ -136,5 +144,5 @@ async function dailyBackup(env){
    }
   }
   await run(db,"UPDATE portal_backup SET finished=?,records=? WHERE day=?",now(),records,day);
- }catch{await run(db,"DELETE FROM portal_backup WHERE day=? AND finished=0",day);fail(503,"No se pudo completar la copia.");}
+ }catch{fail(503,"No se pudo completar la copia. El servicio volverá a intentarlo después de cinco minutos.");}
 }

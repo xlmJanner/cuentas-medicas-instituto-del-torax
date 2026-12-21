@@ -374,7 +374,11 @@ async function chatApi(req,env,me,path,m,sid){
 
 async function api(req,env,ctx){
   const db=env.DB,path=new URL(req.url).pathname,m=req.method;
-  if(path==="/api/estado"&&m==="GET"){await setup(env);return {disponible:true,version:"20261220-8",recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};}
+  if(path==="/api/estado"&&m==="GET"){
+    await setup(env);
+    requestBackup(env,ctx);
+    return {disponible:true,version:"20261220-9",recoveryEnabled:!!(env.PORTAL_MAIL_KEY&&env.PORTAL_MAIL_FROM)};
+  }
   if(path==="/api/recuperar"&&m==="POST"){
     await setup(env);
     if(!env.PORTAL_MAIL_KEY||!env.PORTAL_MAIL_FROM)fail(503,"La recuperación por correo aún no está habilitada. Contacta al administrador.");
@@ -477,7 +481,7 @@ async function api(req,env,ctx){
   if(path.startsWith("/api/soportes/"))return documentsApi(req,env,me,path,m);
   if(path.startsWith("/api/versiones/"))return historyApi(env,me,path,m);
   if(path==="/api/respaldo"&&m==="POST"){
-   if(ctx?.waitUntil&&env.CHAT)ctx.waitUntil(dailyBackup(env).catch(()=>{}));
+   requestBackup(env,ctx);
    return {ok:true};
   }
   if(path==="/api/chat"||path.startsWith("/api/chat/"))return chatApi(req,env,me,path,m,sid);

@@ -107,3 +107,14 @@ test("Respuestas, reacciones, búsqueda, edición, mensajes fijados y reglas de 
  await api(route,{op:"delete",id},"PATCH");
  assert.equal((await api(route+"?buscar=revisada")).messages.length,0);
 });
+test("La pantalla de acceso solicita una sola copia diaria y no expone sus datos",async t=>{
+ const {env,worker,db}=await fixture();t.after(()=>db.close());
+ const files=new Map(),jobs=[];
+ env.CHAT={put:async(k,v)=>{files.set(k,v);return {key:k};},get:async k=>({arrayBuffer:async()=>files.get(k)})};
+ for(let i=0;i<2;i++){
+  const res=await worker.fetch(new Request("https://prueba.test/api/estado"),env,{waitUntil:job=>jobs.push(job)});
+  await Promise.all(jobs);assert.deepEqual(Object.keys(await res.json()).sort(),["disponible","recoveryEnabled","version"]);
+ }
+ assert.equal(files.size,1);
+ assert.ok(db.prepare("select finished from portal_backup").get().finished>0);
+});
