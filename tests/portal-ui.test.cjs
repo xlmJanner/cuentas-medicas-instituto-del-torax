@@ -73,15 +73,30 @@ test("la fecha es el único texto del indicador de pago y el valor se muestra un
 test("PDF y Excel de pagos conservan fecha e importes históricos sin duplicar el estado",async()=>{
  const q=await payments(true,[true],false,{paid:"2026-01-14",entries:[{date:"2026-01-14",amount:980}]});
  q("#pay-pdf").onclick();await q("#pay-export").onclick();
- const [,headers,widths,rows,summary]=q.pdf;
+ const [title,headers,widths,rows,summary]=q.pdf;
  assert.equal(widths.reduce((n,w)=>n+w,0),780);
  assert.equal(headers.length,rows[0].length);
- assert.equal(rows[0][headers.indexOf("Pago")],"2026-01-14");
+ assert.equal(headers.length,10);
+ assert.equal(rows[0][headers.indexOf("Fecha de Pago")],"2026-01-14");
+ assert.equal(rows[0][headers.indexOf("Valor Total")],"$ 1.000");
+ assert.equal(rows[0][headers.indexOf("Valor a pagar")],"$ 980");
+ assert.doesNotMatch(JSON.stringify(q.pdf),/Usuario|Prueba|Vencimiento/);
+ assert.ok(q.xlsx[0].includes("Usuario"));
+ assert.ok(!q.xlsx[0].includes("Vencimiento"));
  assert.equal(q.xlsx[0].length,q.xlsx[1].length);
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Fecha de pago")],"2026-01-14");
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Pagos registrados")],"2026-01-14:980");
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Valor a pagar")],980);
  assert.match(summary,/Total pagado.*980/);
+ const reports=Function(read("informes")+";return Informes")();
+ const file=reports.build(title,headers,widths,Array.from({length:66},()=>rows[0]),summary,"María José","Montería",new Date(2026,11,21,8,30));
+ const labels=Array.from(file.matchAll(/<([0-9a-f]*)> Tj/g),m=>Buffer.from(m[1],"hex").toString("latin1"));
+ const pages=file.match(/\/Type \/Page /g).length;
+ assert.ok(pages>1);
+ for(const label of ["María José","Valor Total","Fecha de Pago"])assert.equal(labels.filter(t=>t===label).length,pages);
+ assert.equal(labels.filter(s=>/Montería.*21.*diciembre.*2026.*08:30/.test(s)).length,pages);
+ assert.doesNotMatch(labels.join(" "),/usuario|prueba|registros|exportado por|uso interno|vencimiento/i);
+ assert.equal(labels.join("").split("$").length-1,66*6+pages*2);
  assert.doesNotMatch(JSON.stringify([headers,rows,summary,q.xlsx]),/Neto|Recibido|Saldo|Diferencia|Pagada|Días|Revisión|Pago parcial|Total facturado/i);
 });
 test("Total pagado suma una vez los pagos reales tras deducciones y respeta filtros y papelera",async()=>{
@@ -100,8 +115,14 @@ test("Total pagado suma una vez los pagos reales tras deducciones y respeta filt
  assert.match(prior("#pay-summary").innerHTML,/Total pagado<strong>[^<]*310</);
  assert.match(prior("#pay-list").innerHTML,/pay-status-pending/);
  const expired=await payments(true,[true],false,{due:"2026-01-02"});
- expired("#pay-filter").selectedIndex=4;expired("#pay-filter").onchange();
- assert.match(expired("#pay-list").innerHTML,/pay-status-late/);
+ expired("#pay-filter").selectedIndex=2;expired("#pay-filter").onchange();
+ assert.match(expired("#pay-list").innerHTML,/pay-status-pending/);
+ assert.doesNotMatch(expired.markup,/name="due"|Vencida|Vencimiento/i);
+ await expired("#pay-list").onclick({target:{closest:s=>s==="[data-edit]"?{dataset:{edit:"0"}}:null}});
+ expired("form").elements.date.value="2026-02-10";
+ await expired("form").onsubmit({preventDefault(){}});
+ assert.equal(expired.lastRow().date,"2026-02-10");
+ assert.equal(expired.lastRow().due,"");
 });
 test("editar una factura anterior conserva los pagos y al saldarla solo se agrega lo que faltaba",async()=>{
  const entries=[{date:"2026-01-03",amount:300}];
@@ -163,4 +184,17 @@ test("retirar accesos y conservar cruce, vista previa, duplicados y Excel",()=>{
  const src=read("app")+read("workspace");
  assert.doesNotMatch(src,/Consulta de pacientes|Bases cargadas|Automatizaciones|#consulta|#bases|"automatizaciones"|"consulta"|"bases"/);
  for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes"])assert.ok(src.includes(name));
+});
+test("PDF de pagos exige confirmar la ciudad y validar el permiso, y firma solo con el nombre",async()=>{
+ let city=null,allowed=false,checks=0,clicks=0,logs=0,blob;
+ const portal={canExport:true,displayName:"Nombre Propio",name:"identificador",username:"identificador",authorize:async()=>{checks++;return allowed;}};
+ const doc={body:{append(){}},createElement:()=>({click(){clicks++;},remove(){}})};
+ const reports=Function("Portal","CiudadInforme","document","Productivity","URL","setTimeout",read("informes")+";return Informes")(portal,{choose:async()=>city},doc,{record(){logs++;}},{createObjectURL(b){blob=b;return "archivo";}},()=>{});
+ const save=()=>reports.save("Control de pagos",["Factura"],[780],[["F-99"]],"");
+ await save();assert.equal(checks,0);assert.equal(clicks,0);
+ city="Montería";await save();assert.equal(clicks,0);assert.equal(logs,0);
+ allowed=true;await save();assert.equal(checks,2);assert.equal(clicks,1);assert.equal(logs,1);
+ const labels=Array.from((await blob.text()).matchAll(/<([0-9a-f]*)> Tj/g),m=>Buffer.from(m[1],"hex").toString("latin1"));
+ assert.ok(labels.includes("Nombre Propio"));
+ assert.doesNotMatch(labels.join(" "),/identificador|exportado por/i);
 });
