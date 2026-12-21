@@ -36,7 +36,7 @@ function view() {
 
 // Las rutas anteriores siguen funcionando; cada familia tiene un único acceso lateral.
 const moduleGroups=[
- {id:"cruce",title:"CRUCE DE BASES",tabs:[["cruce","CRUCE DE BASES"],["asistencia","HIPERTENSIÓN Y DIABETES"]]},
+ {id:"cruce",title:"Cruce de bases",tabs:[["cruce","CRUCE DE BASES"],["asistencia","HIPERTENSIÓN Y DIABETES"]]},
  {id:"excel",title:"Herramientas de Excel",tabs:[["excel","Herramientas"],["validacion","Validación de bases"]]},
  {id:"glosas",title:"Glosas y devoluciones",tabs:[["glosas","Glosas"],["devoluciones","Devoluciones"]]}
 ];
@@ -69,7 +69,7 @@ if(Portal.canExport){
 $(".brand").href=navHash(Portal.start);
 }
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),cruce:"CRUCE DE BASES",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
