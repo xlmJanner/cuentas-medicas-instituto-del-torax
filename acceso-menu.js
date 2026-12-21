@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261220-8";
+  const sessionKey="torax-session-v3", version="20261220-9";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -95,7 +95,7 @@ const Access=(()=>{
     .catch(()=>{form.querySelector("#mensaje").textContent="No se pudo contactar con el servicio de cuentas. Comprueba tu conexión y vuelve a intentar.";});
   let temporaryLogin=null;
   form.onsubmit=async e=>{
-    e.preventDefault();const button=submit,feedback=form.querySelector("#mensaje");feedback.textContent="";button.disabled=true;
+    e.preventDefault();if(submit.disabled||!form.isConnected)return;const button=submit,feedback=form.querySelector("#mensaje");feedback.textContent="";button.disabled=true;
     try{
       if(restoring && !activation){
         try{token=tabToken||await Dispositivo.recover(saved);}catch{forgetSaved();throw Error("Ingresa tu contraseña para continuar.");}
