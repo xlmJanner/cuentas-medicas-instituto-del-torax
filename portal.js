@@ -149,9 +149,11 @@ const Mejoras=(()=>{
    for(const wrap of document.querySelectorAll(".tbl-wrap:not([data-tools])")){
     const t=wrap.querySelector("table");if(!t)continue;
     wrap.dataset.tools="1";
-    const b=document.createElement("button");b.type="button";b.className="expand-table";b.textContent="⛶  Ampliar tabla";
-    b.onclick=()=>{b.textContent=wrap.classList.toggle("expanded-table")?"✕  Cerrar":"⛶  Ampliar tabla";};
-    wrap.prepend(b);
+    if(!wrap.closest("[data-no-expand]")){
+     const b=document.createElement("button");b.type="button";b.className="expand-table";b.textContent="⛶  Ampliar tabla";
+     b.onclick=()=>{b.textContent=wrap.classList.toggle("expanded-table")?"✕  Cerrar":"⛶  Ampliar tabla";};
+     wrap.prepend(b);
+    }
     for(const th of t.querySelectorAll("thead th")){
      const grip=document.createElement("span");grip.className="grip";grip.title="Arrastra para ajustar el ancho";
      grip.onpointerdown=e=>{e.preventDefault();grip.setPointerCapture(e.pointerId);const x=e.clientX,w=th.offsetWidth;

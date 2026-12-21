@@ -46,15 +46,42 @@ test("PDF paginado y caracteres en español",()=>{
  assert.ok(pdf.startsWith("%PDF"));assert.ok(pdf.includes("28e129"));assert.ok(pdf.match(/\/Type \/Page /g).length>1);
 });
 
-async function payments(canExport,flags,canDelete=false){
+async function payments(canExport,flags,canDelete=false,fields={}){
  const payment={invoice:"F-01",id:"row",description:"Ejemplo",total:1000,tax:20,advance:0,dispute:0,energy:0,date:"2026-01-01",paid:"",version:1};
- let row={...payment},approved=false;
+ let row={...payment,...fields},approved=false;
  const nodes={},q=s=>nodes[s]??={value:"",click(){this.onclick?.()},addEventListener(){},replaceChildren(){},selectedIndex:0,querySelectorAll:()=>[],classList:{toggle(){}},elements:new Proxy({},{get:(o,k)=>o[k]??={value:"",dataset:{},type:["tax","total","advance","dispute","energy"].includes(k)?"number":"text"}}),reset(){}};
- const doc={createElement:()=>({querySelector:q})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
- const pay=Function("Portal","Registro","document","esc","notify","confirm",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")({canExport},reg,doc,String,()=>{},()=>approved);
+ const doc={createElement:()=>({querySelector:q,isConnected:true,click(){}})},reg={ownerName:()=>"Prueba",status:()=>"",request:async(path,m,d)=>m?{payment:row={...d,version:d.version+1}}:{payments:flags.map((canEdit,i)=>({...row,invoice:"F-"+i,canEdit,canDelete}))}};
+ const pdf={save(...args){q.pdf=args;}},xlsx={xlsxReport(rows){q.xlsx=rows;return new Blob();}};
+ const pay=Function("Portal","Registro","document","esc","notify","confirm","Informes","MedFiles","Productivity","setTimeout",read("gestion")+";const Mejoras={draft(){},undo(){}};"+read("pagos")+";return ControlPagos")({canExport,support:true,chat:true,authorize:async()=>canExport},reg,doc,String,()=>{},()=>approved,pdf,xlsx,{record(){}},fn=>fn());
  await pay.render({replaceChildren(){}});
 return q;
 }
+test("la fecha es el único texto del indicador de pago y el valor se muestra una sola vez",async()=>{
+ for(const edit of [true,false]){
+  const q=await payments(edit,[edit],true,{paid:"2026-01-14",due:"2026-02-05"});
+  const html=q("#pay-list").innerHTML;
+  assert.match(html,/<span class="pay-status pay-status-paid">2026-01-14<\/span>/);
+  assert.equal(html.match(/2026-01-14/g).length,1);
+  assert.equal(html.match(/980/g).length,1);
+  assert.match(html,/data-info="0"/);
+  assert.doesNotMatch(html+q("#pay-summary").innerHTML+(q("output").textContent||""),/Soportes|Compartir|data-files|data-share|Recibido|Saldo|Diferencia|Pagada|días/i);
+  q("#pay-filter").selectedIndex=1;q("#pay-filter").onchange();
+  assert.match(q("#pay-list").innerHTML,/2026-01-14/);
+ }
+});
+test("PDF y Excel de pagos conservan fecha, neto y abonos sin duplicar el estado",async()=>{
+ const q=await payments(true,[true],false,{paid:"2026-01-14",entries:[{date:"2026-01-14",amount:980}]});
+ q("#pay-pdf").onclick();await q("#pay-export").onclick();
+ const [,headers,widths,rows,summary]=q.pdf;
+ assert.equal(widths.reduce((n,w)=>n+w,0),780);
+ assert.equal(headers.length,rows[0].length);
+ assert.equal(rows[0][headers.indexOf("Pago")],"2026-01-14");
+ assert.equal(q.xlsx[0].length,q.xlsx[1].length);
+ assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Fecha de pago")],"2026-01-14");
+ assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Abonos")],"2026-01-14:980");
+ assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Valor a pagar")],980);
+ assert.doesNotMatch(JSON.stringify([headers,rows,summary,q.xlsx]),/Recibido|Saldo|Diferencia|Pagada|Días/i);
+});
 test("solo consulta por perfil o por factura",async()=>{
  for(const [permission,flags] of [[false,[true]],[true,[false,false]]]){
  const q=await payments(permission,flags),html=q("#pay-list").innerHTML;
