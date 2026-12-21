@@ -15,25 +15,21 @@ const Gestion=(()=>{
   const state=status(p),cls={"Pagada":"paid","Pendiente":"pending"}[state];
   return `<span class="pay-status pay-status-${cls}">${esc(paymentText(p))}</span>`;
  }
- async function documents(kind,p){
-  const path="/api/soportes/"+kind+"/"+p.id;
-  modal("Soportes · "+(p.invoice||p.title),'<div id="docs">Consultando…</div>');
+ async function taskFiles(task){
+  const path="/api/soportes/pendientes/"+encodeURIComponent(task.id);
+  modal("Archivos anteriores · "+task.title,'<div id="docs">Consultando…</div>');
   const root=$("#docs");
   async function draw(){
    try{
-    const {files,edit}=await Portal.request(path);
-    root.innerHTML=`${edit?'<label class="field">Adjuntar archivo de hasta 10 MB<input class="input" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx,.txt,.csv"></label><small>PDF, imagen, Excel, Word o texto. Evita datos de pacientes.</small>':""}${files.map((f,i)=>`<div class="line"><button class="btn" data-open="${i}" ${f.removed?"disabled":""}>${esc(f.name)} · ${Math.ceil(f.bytes/1024)} KB</button>${edit?`<button class="btn" data-change="${i}">${f.removed?"Restaurar":"Eliminar"}</button>`:""}</div>`).join("")||"<p>Sin soportes.</p>"}<p role="status"></p>`;
+    const {files,manage}=await Portal.request(path);
+    root.innerHTML=(files.map((f,i)=>`<div class="line"><button class="btn" data-open="${i}" ${f.removed?"disabled":""}>${esc(f.name)} · ${Math.ceil(f.bytes/1024)} KB</button>${manage?`<button class="btn" data-change="${i}">${f.removed?"Restaurar":"Eliminar"}</button>`:""}</div>`).join("")||"<p>Sin archivos.</p>")+'<p role="status"></p>';
     const run=async(b,fn)=>{b.disabled=true;try{await fn();}catch(e){root.querySelector("[role=status]").textContent=e.message;}finally{b.disabled=false;}};
-    if(edit)root.querySelector("input").onchange=e=>run(e.target,async()=>{
-     if(!e.target.files[0])return;
-     const body=new FormData();body.append("file",e.target.files[0]);await Portal.request(path,{method:"POST",body});await draw();
-    });
     root.onclick=e=>{
      const b=e.target.closest("button");if(!b)return;
      const f=files[b.dataset.open??b.dataset.change],url=path+"/"+f.id;
      run(b,async()=>{
       if(b.dataset.change!=null){
-       if(!f.removed&&!confirm("¿Mover a la papelera este soporte?"))return;
+       if(!f.removed&&!confirm("¿Mover a la papelera este archivo?"))return;
        await Portal.request(url,{method:f.removed?"PATCH":"DELETE"});await draw();
       }else{
        const res=await Access.response(url);if(!res.ok)throw Error("No se pudo descargar.");
@@ -112,5 +108,5 @@ const Gestion=(()=>{
    finally{file.disabled=false;}
   };
  }
- return {today,money,net,entries,received,delta,balance,status,paymentText,sum,receipt,send,download,documents,history,parseRows,importPayments};
+ return {today,money,net,entries,received,delta,balance,status,paymentText,sum,receipt,send,download,taskFiles,history,parseRows,importPayments};
 })();

@@ -89,12 +89,12 @@ test("PDF y Excel de pagos conservan fecha e importes históricos sin duplicar e
  assert.equal(q.xlsx[1][q.xlsx[0].indexOf("Valor a pagar")],980);
  assert.match(summary,/Total pagado.*980/);
  const reports=Function(read("informes")+";return Informes")();
- const file=reports.build(title,headers,widths,Array.from({length:66},()=>rows[0]),summary,"María José","Montería",new Date(2026,11,21,8,30));
+ const file=reports.build(title,headers,widths,Array.from({length:66},()=>rows[0]),summary,"María José",new Date(2026,11,21,8,30));
  const labels=Array.from(file.matchAll(/<([0-9a-f]*)> Tj/g),m=>Buffer.from(m[1],"hex").toString("latin1"));
  const pages=file.match(/\/Type \/Page /g).length;
  assert.ok(pages>1);
- for(const label of ["María José","Valor Total","Fecha de Pago"])assert.equal(labels.filter(t=>t===label).length,pages);
- assert.equal(labels.filter(s=>/Montería.*21.*diciembre.*2026.*08:30/.test(s)).length,pages);
+ for(const label of ["María José","Valor Total","Fecha de Pago","Fecha de Impresión","21/12/2026"])assert.equal(labels.filter(t=>t===label).length,pages);
+ assert.doesNotMatch(labels.join(" "),/colombia|montería|fecha de exportación|\d{1,2}:\d{2}/i);
  assert.doesNotMatch(labels.join(" "),/usuario|prueba|registros|exportado por|uso interno|vencimiento/i);
  assert.equal(labels.join("").split("$").length-1,66*6+pages*2);
  assert.doesNotMatch(JSON.stringify([headers,rows,summary,q.xlsx]),/Neto|Recibido|Saldo|Diferencia|Pagada|Días|Revisión|Pago parcial|Total facturado/i);
@@ -185,16 +185,35 @@ test("retirar accesos y conservar cruce, vista previa, duplicados y Excel",()=>{
  assert.doesNotMatch(src,/Consulta de pacientes|Bases cargadas|Automatizaciones|#consulta|#bases|"automatizaciones"|"consulta"|"bases"/);
  for(const name of ["asistencia","duplicados","excel","cruce","preview","pendientes"])assert.ok(src.includes(name));
 });
-test("PDF de pagos exige confirmar la ciudad y validar el permiso, y firma solo con el nombre",async()=>{
- let city=null,allowed=false,checks=0,clicks=0,logs=0,blob;
+test("PDF directo de pagos valida los permisos y firma solo con el nombre",async()=>{
+ let allowed=false,checks=0,clicks=0,logs=0,blob;
  const portal={canExport:true,displayName:"Nombre Propio",name:"identificador",username:"identificador",authorize:async()=>{checks++;return allowed;}};
  const doc={body:{append(){}},createElement:()=>({click(){clicks++;},remove(){}})};
- const reports=Function("Portal","CiudadInforme","document","Productivity","URL","setTimeout",read("informes")+";return Informes")(portal,{choose:async()=>city},doc,{record(){logs++;}},{createObjectURL(b){blob=b;return "archivo";}},()=>{});
+ const reports=Function("Portal","document","Productivity","URL","setTimeout",read("informes")+";return Informes")(portal,doc,{record(){logs++;}},{createObjectURL(b){blob=b;return "archivo";}},()=>{});
  const save=()=>reports.save("Control de pagos",["Factura"],[780],[["F-99"]],"");
- await save();assert.equal(checks,0);assert.equal(clicks,0);
- city="Montería";await save();assert.equal(clicks,0);assert.equal(logs,0);
+ await save();assert.equal(checks,1);assert.equal(clicks,0);assert.equal(logs,0);
  allowed=true;await save();assert.equal(checks,2);assert.equal(clicks,1);assert.equal(logs,1);
  const labels=Array.from((await blob.text()).matchAll(/<([0-9a-f]*)> Tj/g),m=>Buffer.from(m[1],"hex").toString("latin1"));
  assert.ok(labels.includes("Nombre Propio"));
  assert.doesNotMatch(labels.join(" "),/identificador|exportado por/i);
+});
+test("Los pendientes no ofrecen cargar soportes y conservan solo archivos existentes con permiso",async()=>{
+ const portal={support:true};
+ const actions=Function("Portal","esc",read("productividad").replace("return {mountTasks,","return {actions,mountTasks,")+";return Productivity.actions")(portal,String);
+ for(const done of [true,false]){
+  const html=actions(task(done));
+  assert.doesNotMatch(html,/Soportes|Archivos anteriores|docs|files/i);
+  assert.match(html,/Editar recordatorio/);assert.match(html,done?/Reabrir/:/Completar/);
+ }
+ const old={...task(),hasFiles:true};
+ assert.match(actions(old),/Archivos anteriores/);
+ assert.doesNotMatch(actions(old,true),/Archivos anteriores/);
+ portal.support=false;assert.doesNotMatch(actions(old),/Archivos anteriores/);
+ const root={},calls=[];
+ portal.request=async(...args)=>{calls.push(args);return {manage:true,files:[{name:"existente.pdf",bytes:10}]};};
+ const app=Function("Portal","esc","modal","$",read("gestion")+";return Gestion")(portal,String,()=>{},()=>root);
+ await app.taskFiles(old);
+ assert.deepEqual(calls,[["/api/soportes/pendientes/abc"]]);
+ assert.match(root.innerHTML,/existente\.pdf/);
+ assert.doesNotMatch(root.innerHTML,/type="file"|adjuntar|subir|cargar/i);
 });

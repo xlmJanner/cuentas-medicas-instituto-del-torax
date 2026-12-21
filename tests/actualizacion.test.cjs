@@ -106,43 +106,27 @@ test("Instalación y referencias de la versión de producción",()=>{
  for(const item of access.matchAll(/"([a-z-]+\.js)"/g))assert.ok(read(item[1]).length);
  assert.doesNotMatch(index,/test\.js/);
 });
-function cityDialog(navigator){
- const calls=[],nodes={},get=id=>nodes[id]??={};
- const modal=get("#modal");
- Object.assign(modal,{open:true,close(){this.open=false;this.onclose?.();},addEventListener(_,fn){this.onclose=fn;},removeEventListener(){this.onclose=null;}});
- get("#pdf-city-form").isConnected=true;
- Object.assign(get("#pdf-city"),{value:"",setCustomValidity(v){this.error=v;},reportValidity(){}});
- const fetch=async(...args)=>{calls.push(args);return {ok:true,json:()=>JSON.parse(read("municipios-co.json"))};};
- const cities=Function("navigator","fetch","$","modal","ic",read("ciudad.js")+";return CiudadInforme")(navigator,fetch,get,()=>{},()=>"");
- return {get,cities,calls,input:get("#pdf-city"),submit:()=>get("#pdf-city-form").onsubmit({preventDefault(){}})};
-}
-test("Ubicación del PDF identificada en el dispositivo, sin incluir coordenadas en la solicitud",async()=>{
- const coords={latitude:8.748,longitude:-75.881};
- const {get,cities,calls,input,submit}=cityDialog({geolocation:{getCurrentPosition:ok=>ok({coords})},permissions:{query:async()=>({state:"granted"})}});
- const map=JSON.parse(read("municipios-co.json"));
- for(const [lat,lon,name] of [[8.864,-75.791,"Cereté"],[4.66,-74.06,"Bogotá, D.C."],[12.581,-81.7,"San Andrés"],[34,-9,""]])assert.equal(cities.cityAt(map,lat,lon),name);
- const result=cities.choose();
- await new Promise(setImmediate);
- assert.equal(input.value,"Montería");
- assert.deepEqual(calls,[["./municipios-co.json?v=1",{credentials:"omit",referrerPolicy:"no-referrer"}]]);
- input.value="  San   Carlos  ";input.oninput();submit();
- assert.equal(await result,"San Carlos");
- assert.equal(get("#modal").open,false);
+test("Los informes se generan directamente sin solicitar ubicación, con la fecha local de impresión",()=>{
+ const reports=Function(read("informes.js")+";return Informes")();
+ assert.doesNotMatch(read("acceso-menu.js")+read("informes.js"),/geolocation|ciudad\.js|municipios-co|CiudadInforme/);
+ for(const title of ["Control de pagos","Pendientes"]){
+  const file=reports.build(title,["Detalle"],[780],[["Prueba"]],"","Persona",new Date(2027,0,3,0,1));
+  const labels=Array.from(file.matchAll(/<([0-9a-f]*)> Tj/g),m=>Buffer.from(m[1],"hex").toString("latin1"));
+  const i=labels.indexOf("Fecha de Impresión");
+  assert.ok(i>=0);assert.equal(labels[i+1],"03/01/2027");
+  assert.doesNotMatch(labels.join(" "),/fecha de exportación|colombia|\d{1,2}:\d{2}/i);
+ }
 });
-test("Sin permiso se puede escribir, cancelar o corregir la ciudad antes de recibir el resultado",async()=>{
- let resolve;
- const {get,cities,calls,input,submit}=cityDialog({geolocation:{getCurrentPosition:ok=>{resolve=ok;}}});
- const result=cities.choose();
- assert.equal(resolve,undefined);
- const locate=get("#pdf-locate").onclick();
- input.value="Cali";input.oninput();resolve({coords:{latitude:8.748,longitude:-75.881}});await locate;
- submit();assert.equal(await result,"Cali");assert.equal(calls.length,0);
- const denied=cityDialog({geolocation:{getCurrentPosition:(_,fail)=>fail({code:1})}});
- const pending=denied.cities.choose();await denied.get("#pdf-locate").onclick();
- assert.match(denied.get("#pdf-city-hint").textContent,/desactivada/);
- denied.input.value="  ";denied.submit();assert.ok(denied.input.error);
- denied.input.value="Medellín";denied.input.oninput();denied.submit();assert.equal(await pending,"Medellín");
- const manual=cityDialog({}),cancelled=manual.cities.choose();
- assert.ok(manual.get("#pdf-locate").hidden);
- manual.get("#pdf-cancel").onclick();assert.equal(await cancelled,null);
+test("El menú mantiene la instalación y solo avisa cuando se pierde la conexión",()=>{
+ let html="",offline;
+ const listeners={},nav={onLine:true},win={addEventListener(name,cb){listeners[name]=cb;}};
+ const element={insertAdjacentHTML(_,v){html+=v;}};
+ const doc={addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],documentElement:{classList:{toggle(){}}},
+  body:{dataset:{uid:"qa"},classList:{toggle(name,value){if(name==="offline")offline=value;}}}};
+ const app=Function("Gestion","document","window","navigator","MutationObserver","setInterval","Instalar","$","ic",read("portal.js")+";return Mejoras")({send:async()=>{}},doc,win,nav,class {observe(){}},()=>{},{},()=>element,String);
+ app.mount({});assert.equal(offline,false);
+ assert.match(html,/Instalar aplicación/);assert.doesNotMatch(html,/id="network"|Conexión activa/);
+ nav.onLine=false;listeners.offline();assert.equal(offline,true);
+ nav.onLine=true;listeners.online();assert.equal(offline,false);
+ assert.match(read("portal.css"),/\.offline \.topbar:after\{content:"Sin conexión/);
 });

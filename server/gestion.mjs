@@ -39,17 +39,20 @@ function stepsOf(list){
  if(!Array.isArray(list)||list.length>30||list.some(s=>!s||typeof s.label!=="string"||!s.label.trim()||s.label.length>100||typeof s.done!=="boolean"))fail(400,"Usa hasta 30 subtareas de 100 caracteres.");
  return JSON.stringify(list.map(({label,done})=>({label:label.trim(),done})));
 }
+const documentsSetup=db=>ensure(db,"documents",()=>run(db,"CREATE TABLE IF NOT EXISTS portal_documents(id TEXT PRIMARY KEY, kind TEXT, parent TEXT, name TEXT, owner TEXT, bytes INTEGER, removed INTEGER DEFAULT 0)"));
 async function documentsApi(req,env,me,path,m){
  const match=path.match(/^\/api\/soportes\/(pagos|pendientes)\/([a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?$/);
  if(!match||!allowed(me,"soporte"))fail(403,"Acceso no disponible.");
  const [,kind,id,doc]=match,db=env.DB,pay=kind==="pagos";
+ if(!pay&&m==="POST")fail(403,"La carga de archivos en Pendientes está desactivada.");
  if(pay&&me.level>4)fail(403,"Acceso no disponible.");
  await (pay?paymentsSetup(db):taskSetup(db));
  const row=await one(db,pay?"SELECT owner FROM portal_payments_v1 WHERE id=?":"SELECT owner FROM portal_tasks_v1 WHERE id=? AND removed=0",id);
  if(!row||(!pay&&row.owner!==me.id))fail(404,"Registro no disponible.");
  const edit=!pay||allowed(me,"pago_editar")&&(me.level===1||row.owner===me.id&&me.level<=3);
- await ensure(db,"documents",()=>run(db,"CREATE TABLE IF NOT EXISTS portal_documents(id TEXT PRIMARY KEY, kind TEXT, parent TEXT, name TEXT, owner TEXT, bytes INTEGER, removed INTEGER DEFAULT 0)"));
- if(!doc&&m==="GET")return {edit,files:(await db.prepare("SELECT id,name,bytes,removed FROM portal_documents WHERE kind=? AND parent=? AND (removed=0 OR ?=1)").bind(kind,id,+edit).all()).results};
+ await documentsSetup(db);
+ // Las versiones anteriores usan 'edit' para ofrecer nuevas cargas.
+ if(!doc&&m==="GET")return {edit:pay&&edit,manage:edit,files:(await db.prepare("SELECT id,name,bytes,removed FROM portal_documents WHERE kind=? AND parent=? AND (removed=0 OR ?=1)").bind(kind,id,+edit).all()).results};
  if(!env.CHAT)fail(503,"No hay almacenamiento disponible.");
  if(doc){
   const file=await one(db,"SELECT * FROM portal_documents WHERE kind=? AND parent=? AND id=?",kind,id,doc);

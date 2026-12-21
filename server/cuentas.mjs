@@ -177,8 +177,12 @@ async function productivityApi(req,env,me,path,m){
  await taskSetup(db);
  if(path==="/api/pendientes"&&m==="GET"){
   const bin=new URL(req.url).searchParams.get("papelera")==="1";
-  const {results}=await db.prepare("SELECT id,title,due,priority,done,created,steps,completed,version,snooze FROM portal_tasks_v1 WHERE owner=? AND removed=? ORDER BY done,due,created DESC").bind(me.id,+bin).all();
-  return {tasks:results.map(t=>({...t,steps:JSON.parse(t.steps),ownerName:me.name||me.alias||me.username,canEdit:true})),scope:"personal"};
+  await documentsSetup(db);
+  const {results}=await db.prepare(`SELECT id,title,due,priority,done,created,steps,completed,version,snooze,
+   id IN (SELECT parent FROM portal_documents WHERE kind='pendientes' AND owner=?) AS hasFiles
+   FROM portal_tasks_v1 WHERE owner=? AND removed=? ORDER BY done,due,created DESC`).bind(me.id,me.id,+bin).all();
+  const showFiles=!bin&&allowed(me,"soporte");
+  return {tasks:results.map(t=>({...t,hasFiles:showFiles&&!!t.hasFiles,steps:JSON.parse(t.steps),ownerName:me.name||me.alias||me.username,canEdit:true})),scope:"personal"};
  }
  if(path==="/api/pendientes"&&m==="POST"){
   const d=await body(req,20000),title=String(d.title||"").trim(),due=String(d.due||"");

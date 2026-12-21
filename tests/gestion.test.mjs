@@ -39,18 +39,29 @@ test("Abonos, glosas, historial, versiones y fecha del último pago",async t=>{
  const {versions}=await api("versiones/"+q.id);
  assert.equal(versions.length,2);assert.equal(versions[1].entries.length,1);assert.equal(versions[1].dispute,100);
 });
-test("Subtareas, posponer, recuperación, soportes cifrados y aislamiento",async t=>{
- const {api,add,login,admin,use,files}=await account(t);
+test("Pendientes rechaza nuevas cargas y conserva los archivos previos de cada titular",async t=>{
+ const {api,add,login,admin,use,files,db}=await account(t);
  await add("colega",3);
  const {id}=await api("pendientes",{title:"Cuenta",due:"2026-12-20",priority:"Media",steps:[{label:"Revisar",done:false}]});
  const base="pendientes/"+id,docs="soportes/"+base;
  await api(base,{snooze:"2026-12-21",version:1},"PATCH");
  await api(base,{steps:[{label:"Revisar",done:true}],version:2},"PATCH");
  const task=(await api("pendientes")).tasks[0];assert.equal(task.snooze,"2026-12-21");assert.equal(task.steps[0].done,true);
- const form=new FormData();form.append("file",new Blob(["texto de prueba"]),"tarea.pdf");await api(docs,form);
- const key=docs+"/"+(await api(docs)).files[0].id;assert.equal(await api(key),"texto de prueba");
+ assert.equal(task.hasFiles,false);
+ const form=new FormData();form.append("file",new Blob(["texto de prueba"]),"tarea.pdf");
+ await api(docs,form,"POST",403);
+ assert.equal(files.size,0);assert.deepEqual((await api(docs)).files,[]);
+ // Preparar un archivo anterior con el mismo cifrado en la base local de prueba.
+ const {payment}=await api("pagos",bill);
+ await api("soportes/pagos/"+payment.id,form);
+ db.prepare("UPDATE portal_documents SET kind='pendientes',parent=? WHERE parent=?").run(id,payment.id);
+ const previous=await api(docs);
+ assert.equal(previous.edit,false);assert.equal(previous.manage,true);
+ assert.equal((await api("pendientes")).tasks[0].hasFiles,true);
+ await api(docs,form,"POST",403);assert.equal(files.size,1);
+ const key=docs+"/"+previous.files[0].id;assert.equal(await api(key),"texto de prueba");
  assert.ok(!Buffer.from([...files.values()][0]).includes("texto de prueba"));
- await login("colega");await api(key,undefined,"GET",404);
+ await login("colega");await api(key,undefined,"GET",404);assert.deepEqual((await api("pendientes")).tasks,[]);
  await api(base,{restore:true,version:3},"PATCH",409);use(admin);
  await api(key,undefined,"DELETE");await api(key,undefined,"GET",404);await api(key,{},"PATCH");
  await api(base,undefined,"DELETE");assert.equal((await api("pendientes")).tasks.length,0);
