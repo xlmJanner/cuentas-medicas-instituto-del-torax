@@ -25,8 +25,7 @@ div.dash a:first-child strong,.trend>div>div+div{color:#087860}
 .trend>div>div{color:var(--primary);min-width:0;overflow-wrap:anywhere}
 .trend i{display:block;border-radius:0 5px 5px 0;height:9px;background:currentColor;margin-bottom:3px}
 .payments .pay-status-late{color:#7537af;background:#f4ebff}.payments .pay-status-part{color:#984008;background:#fff5df}.payments .pay-status-review{color:#0058ad;background:#e2effd}
-.see-invoice,.payments td button:not(.pay-icon),.expand-table{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;font-size:.8rem}
-.payments td .line{gap:1px;margin:3px 0}.payments td .line button{font-size:.74rem!important}
+.see-invoice,.expand-table{color:var(--primary);font-weight:600;text-decoration:underline;text-underline-offset:3px;font-size:.8rem}
 #pay-list td{max-width:265px}.payments [role=status]:empty{display:none}
 .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;max-width:740px;margin:12px auto}
 .calendar b{color:var(--sub);font-size:.78rem}
@@ -46,6 +45,7 @@ textarea.input{height:auto;resize:vertical;font:inherit}
 #toast button{color:inherit;text-decoration:underline;margin-left:10px}
 .tbl-wrap{max-height:65vh;overflow:auto}
 .tbl-wrap .tbl thead th{position:sticky;top:32px;z-index:2;background:var(--pale)}
+[data-no-expand] .tbl-wrap .tbl thead th{top:0}
 .tbl-wrap .expand-table{position:sticky;top:0;left:0;background:var(--surface);height:32px;padding:4px 10px;z-index:3;text-decoration:none}
 .tbl-wrap.expanded-table{position:fixed!important;inset:0;z-index:100;overflow:auto!important;max-width:none!important;max-height:none!important;background:var(--surface);padding:0 10px 24px}
 body:has(.expanded-table){overflow:hidden}
@@ -78,8 +78,7 @@ body:has(.msg.panel) #task-alerts{display:none}
 .update-app{position:fixed;right:12px;bottom:14px;max-width:calc(100vw - 24px);z-index:60}
 #task-alerts{position:static}
 @media(max-width:1220px){
- #pay-list .tbl-wrap:not(.expanded-table){max-height:none}
- #pay-list .tbl td:nth-child(2)>.line{grid-column:2;justify-content:flex-start;gap:5px}
+ #pay-list .tbl-wrap{max-height:none}
  #pay-list .tbl td:nth-child(2)>.see-invoice{text-align:left}
  #pay-list .tbl td:nth-child(2) button{min-height:34px}
  #pay-list .tbl td:nth-child(n){max-width:none}

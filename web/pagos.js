@@ -54,7 +54,7 @@ const ControlPagos=(()=>{
     <label class="field">Desde<input type="date" class="input" id="pay-from"></label><label class="field">Hasta<input type="date" class="input" id="pay-to"></label>
    </div>
    <div class="pay-grid" id="pay-summary"></div>
-   <div id="pay-list"></div>
+   <div id="pay-list" data-no-expand></div>
   </section>`;
   const q=s=>box.querySelector(s),form=q("form"),f=form?.elements;
   const year=q("#pay-year"),search=q("#pay-search"),filter=q("#pay-filter");
@@ -75,7 +75,7 @@ const ControlPagos=(()=>{
    const month=q("#pay-month").value,from=q("#pay-from").value,to=q("#pay-to").value;
    shown=rows.filter(p=>trash(p)===bin&&(!year.value||p.date.startsWith(year.value))&&(!month||p.date.startsWith(month))&&(!from||p.date>=from)&&(!to||p.date<=to)&&(!selected||G.status(p)===selected)&&[p.invoice,p.description,p.disputeNote||""].some(s=>s.toLowerCase().includes(term)));
    const stat=(title,amount)=>'<div class="pay-stat">'+title+'<strong>'+money.format(G.sum(shown,amount))+'</strong></div>';
-   q("#pay-summary").innerHTML=bin?'<p class="note">Fuera de los totales y exportaciones. Restaura la factura para reutilizar su número.</p>':stat("Recibido",G.received)+stat("Por cobrar",G.balance)+stat("Total facturado · "+shown.length,p=>p.total)+stat("Glosas",p=>p.dispute);
+   q("#pay-summary").innerHTML=bin?'<p class="note">Fuera de los totales y exportaciones. Restaura la factura para reutilizar su número.</p>':stat("Total facturado · "+shown.length,p=>p.total)+stat("Por cobrar",G.balance)+stat("Glosas",p=>p.dispute);
    const actionable=p=>write&&p.canEdit===true&&(!bin||p.canDelete===true);
    const column=shown.every(actionable);
    function ownerCell(p,i){
@@ -85,9 +85,8 @@ const ControlPagos=(()=>{
     return column?'<td>'+owner+'</td><td>'+buttons+'</td>':'<td><div class="pay-owner">'+owner+buttons+'</div></td>';
    }
    const cell=(v,j,p,i)=>{
-    if(j===1)return '<button class="see-invoice" data-info="'+i+'">'+esc(v)+'</button><div class="line">'+(Portal.support?'<button data-files="'+i+'">Soportes</button>':"")+(Portal.chat&&!bin?'<button data-share="'+i+'">Compartir</button>':"")+'</div>';
+    if(j===1)return '<button class="see-invoice" data-info="'+i+'">'+esc(v)+'</button>';
     if(j===9)return G.receipt(p);
-    if(j===8)return money.format(v)+'<small class="detail">Recibido '+money.format(G.received(p))+'</small><small class="detail">'+(G.delta(p)<0?"Excedente ":"Saldo ")+money.format(Math.abs(G.delta(p)))+'</small>';
     return esc(j===2&&bin?v.slice(marker.length):typeof v==="number"?money.format(v):v)+(j===7&&p.disputeNote?'<small class="detail">'+esc(p.disputeNote)+'</small>':"");
    };
    q("#pay-list").innerHTML=shown.length?'<div class="tbl-wrap"><table class="tbl"><thead><tr>'+labels.map(s=>'<th>'+s+'</th>').join("")+'<th>Usuario</th>'+(column?"<th>Acción</th>":"")+'</tr></thead><tbody>'+shown.map((p,i)=>'<tr>'+values(p).map((v,j)=>'<td>'+cell(v,j,p,i)+'</td>').join("")+ownerCell(p,i)+'</tr>').join("")+'</tbody></table></div>':'<p class="note">No hay facturas en esta vista.</p>';
@@ -119,17 +118,15 @@ const ControlPagos=(()=>{
   let restore,draftControl,readForm;
   q("#pay-list").addEventListener("click",e=>{
    const b=e.target.closest("button");if(!b||busy||!ready)return;
-   const {info,files,share}=b.dataset;
+   const {info}=b.dataset;
    if(info!=null){const p=shown[info];G.history(p,p.canEdit&&write&&!trash(p)?v=>restore(p,v):null);}
-   if(files!=null)G.documents("pagos",shown[files]);
-   if(share!=null)Mensajes.share(shown[share]);
   });
   if(write){
    q("#pay-import").onclick=()=>G.importPayments(rows,load);
    const block=q("#entries");
    const readEntries=()=>Array.from(block.querySelectorAll(".line"),el=>({date:el.querySelector("[type=date]").value,amount:Number(el.querySelector("[type=number]").value)}));
    function add(entry={}){
-    block.insertAdjacentHTML("beforeend",`<div class="line"><label class="field">Fecha del abono<input type="date" required class="input" value="${esc(entry.date||"")}"></label><label class="field">Valor recibido<input type="number" class="input" min="1" max="999999999999" step="1" required value="${esc(entry.amount||"")}"></label><button type="button" class="btn">Quitar</button></div>`);
+    block.insertAdjacentHTML("beforeend",`<div class="line"><label class="field">Fecha del abono<input type="date" required class="input" value="${esc(entry.date||"")}"></label><label class="field">Valor del abono<input type="number" class="input" min="1" max="999999999999" step="1" required value="${esc(entry.amount||"")}"></label><button type="button" class="btn">Quitar</button></div>`);
     block.lastElementChild.querySelector("button").onclick=e=>{e.target.parentNode.remove();preview();draftControl?.save();};
    }
    q("#new-entry").onclick=()=>{if(!block.childElementCount&&f.paid.value){add({date:f.paid.value,amount:net(read())});}else add();preview();};
@@ -145,7 +142,7 @@ const ControlPagos=(()=>{
     if(items.length||f.paid.dataset.auto==="1"){f.paid.value="";f.paid.dataset.auto=items.length?"1":"";}
     const p=read();
     if(items.length&&G.delta(p)<=0)f.paid.value=items.map(x=>x.date).sort().at(-1);
-    q("output").textContent="Neto "+money.format(net(p))+" · Recibido "+money.format(G.received(p))+" · Diferencia "+money.format(G.delta(p));
+    q("output").textContent="Valor a pagar · "+money.format(net(p));
    }
    function reset(){
     form.reset();block.replaceChildren();f.paid.dataset.auto="";editing=null;auto=true;preview();
@@ -212,14 +209,14 @@ const ControlPagos=(()=>{
   if(Portal.canExport){
    q("#pay-pdf").onclick=()=>{
     if(!ready||busy||filter.selectedIndex===3)return;
-    const info="Recibido "+money.format(G.sum(shown,G.received))+"    |    Por cobrar "+money.format(G.sum(shown,G.balance))+"    ·    COP";
-    Informes.save("Control de pagos",["Fecha","Factura","Detalle","Total","Deduc.","Glosa","Neto","Recibido","Saldo","Estado","Usuario"],
-     [56,60,106,72,65,60,72,72,70,79,68],shown.map(p=>[p.date,p.invoice,[p.description,"Anticipos "+money.format(p.advance),"Retención "+money.format(p.tax),"Energía "+money.format(p.energy)].join(" · "),[p.total,p.advance+p.tax+p.energy,p.dispute,net(p),G.received(p),G.delta(p)].map(v=>v.toLocaleString("es-CO")),G.status(p)+" "+p.paid,Registro.ownerName(p,"pagos")].flat()),info);
+    const info="Total facturado "+money.format(G.sum(shown,p=>p.total))+"    |    Por cobrar "+money.format(G.sum(shown,G.balance))+"    ·    COP";
+    Informes.save("Control de pagos",["Fecha","Factura","Descripción","Total","Anticipos y copagos","Retención","Energía","Glosa","Neto","Pago","Usuario"],
+     [60,63,113,76,70,66,60,60,78,70,64],shown.map(p=>[...values(p).map((v,i)=>i===9?G.paymentText(p):typeof v==="number"?v.toLocaleString("es-CO"):v),Registro.ownerName(p,"pagos")]),info);
    };
    q("#pay-export").onclick=async()=>{
     if(filter.selectedIndex===3||!await Portal.authorize("exportacion")||filter.selectedIndex===3||!box.isConnected||!ready)return;
     try{
-     const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Usuario","Estado","Vencimiento","Recibido","Saldo","Diferencia","Abonos","Nota glosa","Revisión","Días"],...shown.map(p=>[...values(p),Registro.ownerName(p,"pagos"),G.status(p),p.due||"",G.received(p),G.balance(p),G.delta(p),(p.entries||[]).map(x=>x.date+":"+x.amount).join("|"),p.disputeNote||"",p.review?"Sí":"No",G.elapsed(p)])],true));
+     const url=URL.createObjectURL(MedFiles.xlsxReport([[...labels,"Usuario","Vencimiento","Abonos","Nota glosa","Revisión"],...shown.map(p=>[...values(p),Registro.ownerName(p,"pagos"),p.due||"",(p.entries||[]).map(x=>x.date+":"+x.amount).join("|"),p.disputeNote||"",p.review?"Sí":"No"])],true));
      const a=document.createElement("a");a.href=url;a.download="Pagos_"+(year.value||"todos")+".xlsx";a.click();
      setTimeout(()=>URL.revokeObjectURL(url),30000);
      Productivity.record("Exportación",shown.length);

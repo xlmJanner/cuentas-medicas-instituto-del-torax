@@ -8,12 +8,15 @@ const Gestion=(()=>{
  const delta=p=>net(p)-received(p);
  const balance=p=>Math.max(0,delta(p));
  const status=p=>p.review||delta(p)<0?"En revisión":p.paid||net(p)===0?"Pagada":p.due&&p.due<today()?"Vencida":received(p)>0?"Pago parcial":"Pendiente";
- const elapsed=p=>Math.floor((Date.parse(p.paid||today())-Date.parse(p.date))/86400000);
+ function paymentText(p,state=status(p)){
+  if(state==="Pagada")return p.paid||"Sin valor a pagar";
+  return p.paid?state+" · "+p.paid:state;
+ }
  const sum=(rows,fn)=>rows.reduce((v,p)=>v+BigInt(fn(p)),0n);
  const send=(path,data,method="POST")=>Portal.request(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  function receipt(p){
   const state=status(p),cls={"Pagada":"paid","Pendiente":"pending","Vencida":"late","Pago parcial":"part","En revisión":"review"}[state];
-  return `<div><span class="pay-status pay-status-${cls}">${state}</span>${p.paid?" "+esc(p.paid):""}<small class="detail">${elapsed(p)} días${p.due?" · Vence "+esc(p.due):""}</small></div>`;
+  return `<span class="pay-status pay-status-${cls}">${esc(paymentText(p,state))}</span>`;
  }
  async function documents(kind,p){
   const path="/api/soportes/"+kind+"/"+p.id;
@@ -49,14 +52,14 @@ const Gestion=(()=>{
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  }
  async function history(p,edit){
-  modal("Factura "+p.invoice,'<div id="versions">Consultando…</div>');
+  modal("Factura "+p.invoice,'<div id="versions" data-no-expand>Consultando…</div>');
   const root=$("#versions");
   try{
    const {versions}=await Portal.request("/api/versiones/"+p.id);
    root.innerHTML=versions.map((v,i)=>`<section class="subsection"><h3>Versión ${v.version} · ${esc(v.editor)}</h3>
    <small>${v.modified?fileDate(v.modified*1000):"Registro previo"} · ${esc(v.invoice)} · ${esc(v.date)}</small>
-   <p>${esc(v.description)}</p><p>${esc(status(v))} · Vencimiento ${esc(v.due||"sin definir")}</p>
-   ${table(["Total","Anticipos","Retención","Energía","Glosa","Neto","Recibido","Diferencia"],[[v.total,v.advance,v.tax,v.energy,v.dispute,net(v),received(v),delta(v)].map(money)])}
+   <p>${esc(v.description)}</p><p>${v.paid&&status(v)==="Pagada"?"":esc(status(v))+" · "}Vencimiento ${esc(v.due||"sin definir")}</p>
+   ${table(["Total","Anticipos","Retención","Energía","Glosa","Neto"],[[v.total,v.advance,v.tax,v.energy,v.dispute,net(v)].map(money)])}
    <p>${esc(v.disputeNote)}</p>${entries(v).length?table(["Fecha de pago","Abono"],entries(v).map(x=>[x.date,money(x.amount)])):""}
    ${i&&edit&&!v.description.startsWith("⟦Papelera⟧ ")?`<button class="btn" data-v="${i}">Recuperar en el formulario</button>`:""}</section>`).join("");
    root.onclick=e=>{const b=e.target.closest("[data-v]");if(b){$("#modal").close();edit(versions[b.dataset.v]);}};
@@ -87,7 +90,7 @@ const Gestion=(()=>{
  }
  function importPayments(existing,onDone){
   modal("Importar facturas",`<p>Primera hoja, encabezados en la fila 1. Usa fechas AAAA-MM-DD y pesos enteros. Si dejas la retención vacía se calcula el 2 %. Para varios abonos escribe fecha:valor y sepáralos con |.</p>
-  <div class="line"><button class="btn" id="template">Plantilla Excel</button><input type="file" id="batch" accept=".xlsx,.csv,.txt,.tsv"></div><div id="batch-result" role="status"></div><button class="btn primary" id="confirm-batch" hidden></button>`);
+  <div class="line"><button class="btn" id="template">Plantilla Excel</button><input type="file" id="batch" accept=".xlsx,.csv,.txt,.tsv"></div><div id="batch-result" role="status" data-no-expand></div><button class="btn primary" id="confirm-batch" hidden></button>`);
   const out=$("#batch-result"),b=$("#confirm-batch"),file=$("#batch");
   $("#template").onclick=()=>download(MedFiles.xlsxReport([["Factura","Fecha factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Fecha de pago","Vencimiento","Abonos","Nota glosa"]]),"Formato_facturas.xlsx");
   file.onchange=async()=>{
@@ -112,5 +115,5 @@ const Gestion=(()=>{
    finally{file.disabled=false;}
   };
  }
- return {today,money,net,entries,received,delta,balance,status,elapsed,sum,receipt,send,download,documents,history,parseRows,importPayments};
+ return {today,money,net,entries,received,delta,balance,status,paymentText,sum,receipt,send,download,documents,history,parseRows,importPayments};
 })();
