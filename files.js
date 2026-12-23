@@ -63,10 +63,11 @@
       if(offset+46>bytes.length || v.getUint32(offset,true)!==0x02014b50)throw Error("La estructura del libro está incompleta.");
       const len=v.getUint16(offset+28,true),extra=v.getUint16(offset+30,true),comment=v.getUint16(offset+32,true);
       const path=new TextDecoder().decode(bytes.subarray(offset+46,offset+46+len));
-      entries.set(path,{flags:v.getUint16(offset+8,true),method:v.getUint16(offset+10,true),packed:v.getUint32(offset+20,true),size:v.getUint32(offset+24,true),offset:v.getUint32(offset+42,true)});
+      if(entries.has(path))throw Error("El libro de Excel tiene componentes repetidos.");
+      entries.set(path,{checksum:v.getUint32(offset+16,true),flags:v.getUint16(offset+8,true),method:v.getUint16(offset+10,true),packed:v.getUint32(offset+20,true),size:v.getUint32(offset+24,true),offset:v.getUint32(offset+42,true)});
       offset+=46+len+extra+comment;
     }
-    async function read(path) {
+    function packed(path) {
       const e=entries.get(path);if(!e)throw Error("Falta un componente del libro de Excel.");
       if(e.flags&1)throw Error("Guarda una copia del libro sin contraseña para importarlo.");
       if(e.size>MAX_XML)throw Error("La hoja descomprimida es muy grande. Divide el archivo o guárdalo como CSV.");
@@ -74,7 +75,10 @@
       if(p+30>bytes.length||v.getUint32(p,true)!==0x04034b50)throw Error("El archivo XLSX está dañado.");
       const start=p+30+v.getUint16(p+26,true)+v.getUint16(p+28,true);
       if(start+e.packed>bytes.length)throw Error("El libro de Excel está incompleto.");
-      const data=bytes.subarray(start,start+e.packed);
+      return {...e,data:bytes.subarray(start,start+e.packed)};
+    }
+    async function read(path) {
+      const e=packed(path),data=e.data;
       if(e.method===0){if(data.length!==e.size)throw Error("El libro de Excel está incompleto.");return data;}
       if(e.method!==8||typeof DecompressionStream==="undefined")throw Error("Este navegador no puede descomprimir el libro. Usa un navegador actualizado o carga un CSV.");
       const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
@@ -82,7 +86,7 @@
       for(;;){const chunk=await reader.read();if(chunk.done)break;if(total+chunk.value.length>e.size){await reader.cancel();throw Error("El tamaño de la hoja es incoherente.");}out.set(chunk.value,total);total+=chunk.value.length;}
       if(total!==e.size)throw Error("No se pudo descomprimir toda la hoja.");return out;
     }
-    return {entries,read};
+    return {entries,read,packed};
   }
   const all=(node,name)=>Array.from(node.getElementsByTagNameNS("*",name));
   const one=(node,name)=>node.getElementsByTagNameNS("*",name)[0];
@@ -195,6 +199,6 @@
     if(text.includes("\u0000"))throw Error("El archivo de texto tiene una codificación incompatible. Guárdalo como CSV UTF-8.");
     return {type:"csv",sheets:[],sheet:async (_i,sep)=>parseCSV(text,sep||(ext==="tsv"?"\t":undefined))};
   }
-  const api={openFile,parseCSV,delimiter,decode,readWorkbook};
+  const api={openFile,parseCSV,delimiter,decode,readWorkbook,ooxml:{zipDirectory,xmlFrom,resolvePath,textContent,formatStyle}};
   globalThis.MedFiles=api;if(typeof module!=="undefined" && module.exports)module.exports=api;
 })();
