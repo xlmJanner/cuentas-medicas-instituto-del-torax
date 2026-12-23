@@ -56,36 +56,109 @@ test("sustituir un componente no altera los bytes de las demás hojas",async()=>
  }
  await assert.rejects(C.update(new File([raw],"otro.xls")),/xlsx/);
 });
+function catalog(){
+ const target=(year,n)=>({name:"CONSOLIDADO "+year,year,tables:["PARTICULAR","POLIZA","PAC","UNISALUD"].slice(0,n)
+  .map((plan,i)=>({id:"tabla"+year+"-"+i,plan,label:plan,sheet:plan+" "+year,hasValue:n===4}))});
+ const targets=[target("2025",3),target("2026",4)];
+ return {targets,sheets:[...targets.flatMap(g=>g.tables.map(t=>t.sheet)),"Actualizada","PAC 2027"]};
+}
+test("el origen sugerido sigue el año y distingue los nombres de PAC",()=>{
+ const sheets=["PAC 2025","Plan Complementario 2026","PAC_2027","Nueva"];
+ assert.equal(C.suggestSheet(sheets,"PAC","2026","PAC 2025"),sheets[1]);
+ assert.equal(C.suggestSheet(sheets,"PAC","2027","PAC 2025"),sheets[2]);
+ assert.equal(C.suggestSheet(sheets,"PAC","2028","PAC 2025"),"");
+ assert.equal(C.suggestSheet([...sheets,"PAC 2026"],"PAC","2026","PAC 2025"),"");
+ assert.equal(C.suggestSheet(sheets,"POLIZA","2026","Nueva"),"Nueva");
+ assert.equal(C.suggestSheet(sheets,"PAC","2026","Nueva"),"Nueva");
+ assert.equal(C.yearOf("Consolidado_2030"),"2030");
+});
+test("el destino y las hojas deben pertenecer al libro, sin fuentes duplicadas ni años accidentales",()=>{
+ const book=catalog(),group=book.targets[1],target=group.name;
+ const check=(sources,allowOtherYear=false)=>C.validateSelection(book,{target,sources,allowOtherYear});
+ const one=group.tables[0],two=group.tables[1];
+ assert.throws(()=>C.validateSelection(book,{}),/consolidado/);
+ assert.throws(()=>check([]),/al menos una/);
+ assert.throws(()=>check([book.targets[0].tables[0]]),/seleccionadas/);
+ assert.throws(()=>check([{...one,sheet:target}]),/hoja de origen/);
+ assert.throws(()=>check([one,one]),/seleccionadas/);
+ assert.throws(()=>check([one,{...two,sheet:one.sheet}]),/distintas/);
+ assert.throws(()=>check([{...two,sheet:one.sheet}]),/no corresponde/);
+ const cross=[{...one,sheet:"PARTICULAR 2025"}];
+ assert.throws(()=>check(cross),/otro año/);
+ assert.equal(check(cross,true),group);
+ assert.equal(check([{...one,sheet:"Actualizada"}]),group);
+});
+test("las copias independientes solo agregan componentes de caché nuevos",async()=>{
+ const raw=await F.xlsxSheets([["Hoja",[[1]]]]).arrayBuffer(),zip=F.ooxml.zipDirectory(raw);
+ const path="xl/pivotCache/pivotCacheRecords2.xml",items=new Map([[path,"<test/>"]]);
+ await assert.rejects(F.replaceParts(zip,items),/incompleto/);
+ await assert.rejects(F.replaceParts(zip,items,new Set(["xl/workbook.xml"])),/independiente/);
+ const copy=F.ooxml.zipDirectory(await (await F.replaceParts(zip,items,new Set([path]))).arrayBuffer());
+ assert.equal(F.decode(await copy.read(path)),"<test/>");
+ for(const part of zip.entries.keys())assert.deepEqual(copy.packed(part).data,zip.packed(part).data);
+});
 function ui(){
  const nodes={};
  function q(id){
   if(!nodes[id])nodes[id]={querySelector:q,focus(){},setAttribute(){},removeAttribute(){},isConnected:true,
-    value:"10",hidden:true,textContent:"",files:[{name:"prueba.xlsx"}]};
+    value:"",hidden:true,textContent:"",files:[{name:"prueba.xlsx"}]};
   return nodes[id];
  }
  const portal={canExport:true,crossAllowed:true,authorize:async k=>portal[k],cruce:true,exportacion:true};
- const data={last:10,blob:{},tables:["PARTICULAR","POLIZA","PAC","UNISALUD"].map(plan=>({plan,label:plan,
-  ...C.summarize(plan,[row("CONSULTA MEDICO GENERAL",10,23),row("CONSULTA MEDICO GENERAL",1,4)])}))};
- let called=0,download=null;
- const logic={...C,update:async()=>{called++;return data;}};
+ const book=catalog();
+ let called=0,inspection=0,download=null,choice;
+ const logic={...C,inspect:async()=>{inspection++;return book;},update:async(file,config)=>{
+   choice=config;called++;
+   const group=C.validateSelection(book,config);
+   return {last:10,blob:{},target:group.name,year:group.year,tables:config.sources.map(({id,sheet})=>{
+     const t=group.tables.find(x=>x.id===id);
+     return {...t,source:sheet,...C.summarize(t.plan,[row("CONSULTA MEDICO GENERAL",10,23),row("CONSULTA MEDICO GENERAL",1,4)])};
+   })};
+ }};
  const app=Function("Consolidado","Portal","location","Workspace","Gestion","ic","esc","options",
    read("tabla-dinamica.js")+";return TablaDinamica")(logic,portal,{hash:"#tabla-dinamica"},{record(){}},
    {download(blob,name){download={blob,name};}},String,String,()=>"");
- return {q,portal,render:()=>app.render(q("host")),calls:()=>called,download:()=>download};
+ const el=id=>q("#td-"+id);
+ function change(id,val){const node=el(id);if(typeof val==="boolean")node.checked=val;else node.value=val;node.onchange();}
+ return {q,el,change,portal,render:()=>app.render(q("host")),calls:()=>called,inspected:()=>inspection,
+   upload:()=>el("file").onchange(),run:()=>el("update").onclick(),choice:()=>choice,download:()=>download};
 }
-test("interfaz local, cambio de período, control de permisos al procesar y descargar",async()=>{
+test("la carga espera la elección del año y valida los permisos de lectura y descarga",async()=>{
  const u=ui();u.portal.crossAllowed=false;u.render();assert.equal(u.q("host").innerHTML,undefined);
  u.portal.crossAllowed=true;u.render();
- const upload=()=>u.q("#td-file").onchange();
- u.portal.cruce=false;await upload();assert.equal(u.calls(),0);
- u.portal.cruce=true;await upload();assert.equal(u.calls(),1);
- assert.equal(u.q("#td-result").hidden,false);
- assert.match(u.q("#td-values").innerHTML,/\$92/);
- u.q("#td-month").value="12";u.q("#td-month").onchange();
- assert.match(u.q("#td-values").innerHTML,/\$108/);
- u.portal.exportacion=false;await u.q("#td-download").onclick();assert.equal(u.download(),null);
- u.portal.exportacion=true;await u.q("#td-download").onclick();assert.match(u.download().name,/2026_Noviembre\.xlsx/);
- u.q("#td-module").isConnected=false;await upload();assert.equal(u.calls(),1);
+ u.portal.cruce=false;await u.upload();assert.equal(u.inspected(),0);
+ u.portal.cruce=true;await u.upload();assert.equal(u.inspected(),1);assert.equal(u.calls(),0);
+ assert.equal(u.el("target").value,"");assert.equal(u.el("mapping").hidden,true);
+ u.change("target","CONSOLIDADO 2026");
+ assert.equal(u.el("source-3").value,"UNISALUD 2026");
+ u.portal.cruce=false;await u.run();assert.equal(u.calls(),0);
+ u.portal.cruce=true;await u.run();assert.equal(u.calls(),1);
+ assert.equal(u.el("result").hidden,false);
+ assert.match(u.el("values").innerHTML,/\$92/);
+ u.change("month","12");assert.match(u.el("values").innerHTML,/\$108/);
+ u.portal.exportacion=false;await u.el("download").onclick();assert.equal(u.download(),null);
+ u.portal.exportacion=true;await u.el("download").onclick();assert.match(u.download().name,/2026_Noviembre\.xlsx/);
+ u.el("module").isConnected=false;await u.upload();assert.equal(u.inspected(),1);
+});
+test("cambio de año y selección parcial sin conservar el resultado anterior",async()=>{
+ const u=ui();u.render();await u.upload();u.change("target","CONSOLIDADO 2026");
+ u.change("all",false);assert.equal(u.el("update").disabled,true);assert.equal(u.el("source-1").disabled,true);
+ u.change("use-0",true);u.change("source-0","Actualizada");await u.run();
+ assert.deepEqual(u.choice().sources,[{id:"tabla2026-0",sheet:"Actualizada"}]);
+ assert.match(u.el("values").innerHTML,/Actualizada/);
+ u.el("back").onclick();assert.equal(u.el("result").hidden,true);await u.el("download").onclick();assert.equal(u.download(),null);
+ u.change("target","CONSOLIDADO 2025");assert.equal(u.el("source-0").value,"PARTICULAR 2025");
+ assert.doesNotMatch(u.el("rows").innerHTML,/td-use-3/);
+ await u.run();assert.equal(u.choice().sources.length,3);
+ assert.doesNotMatch(u.el("values").innerHTML,/Valor bruto|UNISALUD|Actualizada/);
+ await u.el("download").onclick();assert.match(u.download().name,/2025_Noviembre\.xlsx/);
+});
+test("la advertencia de otro año requiere confirmación y se restablece al cambiar la hoja",async()=>{
+ const u=ui();u.render();await u.upload();u.change("target","CONSOLIDADO 2026");
+ u.change("source-2","PAC 2025");assert.equal(u.el("warning").hidden,false);assert.equal(u.el("update").disabled,true);
+ u.change("confirm",true);assert.equal(u.el("update").disabled,false);
+ u.change("source-2","PAC 2027");assert.equal(u.el("confirm").checked,false);assert.equal(u.el("update").disabled,true);
+ u.change("source-2","PAC 2026");assert.equal(u.el("warning").hidden,true);assert.equal(u.el("update").disabled,false);
 });
 test("ruta, carga y procesamiento sin almacenamiento ni envío de libros",()=>{
  assert.match(read("app.js"),/requested==="tabla-dinamica"&&Portal.canExport&&Portal.crossAllowed/);

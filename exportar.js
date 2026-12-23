@@ -36,10 +36,14 @@
     return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   }
   // Reutilizar las entradas originales del ZIP para conservar hojas y archivos binarios intactos.
-  async function replaceParts(zip,changes){
-    for(const path of changes.keys())if(!zip.entries.has(path))throw Error("El libro está incompleto.");
+  async function replaceParts(zip,changes,added=new Set()){
+    for(const path of added){
+      if(zip.entries.has(path)||!changes.has(path)||!/^xl\/pivotCache\/(?:pivotCache(?:Definition|Records)\d+\.xml|_rels\/pivotCacheDefinition\d+\.xml\.rels)$/.test(path))
+        throw Error("No se pudo crear una copia independiente de la tabla.");
+    }
+    for(const path of changes.keys())if(!zip.entries.has(path)&&!added.has(path))throw Error("El libro está incompleto.");
     const parts=[];
-    for(const path of zip.entries.keys()){
+    for(const path of [...zip.entries.keys(),...added]){
       if(!changes.has(path)){parts.push([path,zip.packed(path)]);continue;}
       const raw=utf8.encode(changes.get(path));
       let data=raw,method=0,stream;

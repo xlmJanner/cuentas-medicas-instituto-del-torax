@@ -6,13 +6,15 @@ Al recargar, la sesión de la pestaña se restaura automáticamente mientras sig
 
 La cuenta principal define su contraseña mediante un enlace privado de activación. En **Mi cuenta** puede cambiar su nombre, nombre de usuario, correo y contraseña. Al crear un compañero en **Usuarios y permisos**, se genera un enlace personal de un solo uso válido durante 24 horas. El administrador puede generar uno nuevo desde **Editar**. Cada consulta de autorización se verifica en el servicio de cuentas.
 
-## Versión 20261223-1 · Tabla dinámica
+## Versión 20261223-2 · Tabla dinámica por consolidado
 
-En **Espacio de trabajo → Tabla dinámica**, selecciona el libro XLSX de especialistas con las cuatro hojas de 2026 actualizadas y las tablas dinámicas originales. Se requieren los permisos de cruce y exportación. El archivo se procesa en la pestaña sin enviarlo al servidor. Al salir del módulo se descarta el resultado.
+En **Espacio de trabajo → Tabla dinámica**, selecciona el Excel completo de especialistas. Si tiene varios consolidados, elige el año. Marca una o varias tablas y revisa las hojas sugeridas. Puedes seleccionar otra hoja con los mismos encabezados y los datos acumulados. PAC equivale a Plan Complementario. Para combinar años distintos se pide una confirmación.
 
-El portal revisa las filas de Particular, Póliza, PAC y Unisalud, actualiza los rangos de origen y las cuatro tablas de **CONSOLIDADO 2026**. PAC corresponde a Plan Complementario. Para Particular se aplican las nueve especialidades que se muestran en pantalla. La cantidad cuenta órdenes no vacías y el valor suma la columna VALOR BRUTO, incluso cuando falta el número de orden.
+**Actualizar tablas** recalcula únicamente la selección y cambia su rango de origen. Se respeta el tipo de tabla de cada año. Las de cantidades cuentan órdenes no vacías. Las que incluyen valor suman también VALOR BRUTO, incluso en filas sin número de orden. En Particular se incluyen las nueve consultas indicadas en pantalla. Cuando otra tabla comparte la misma caché de Excel se crea una copia independiente para la tabla elegida.
 
-Elige un mes o el acumulado para revisar los resultados. **Descargar Excel actualizado** guarda una copia completa con todos los períodos, las hojas de origen y el consolidado de 2025 intactos. En cada actualización incluye los datos acumulados hasta el nuevo mes. Si un mes o un importe no se reconoce, corrige la fila indicada en el archivo de origen y vuelve a cargarlo.
+Revisa un mes o el acumulado y pulsa **Descargar Excel actualizado**. La copia contiene todas las hojas del archivo. **Cambiar selección** permite recalcular desde el archivo original. Para encadenar cambios en varios años, vuelve a cargar la última copia descargada.
+
+El libro se procesa en la pestaña sin enviarlo al servidor. Se requieren los permisos de cruce y exportación. Al salir del módulo se descarta el resultado.
 
 ## Versión 20261221-4 · Gestión del equipo
 

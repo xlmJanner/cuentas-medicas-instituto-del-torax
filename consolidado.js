@@ -10,12 +10,39 @@ const Consolidado=(()=>{
     "PEDIATRA","MEDICO GENERAL","OBSTETRA","NEUMOLOGO"].map(x=>"CONSULTA "+x);
   const norm=v=>MedEngine.fold(v).toUpperCase();
   const blank=x=>x==null||String(x).trim()==="";
-  const planOf=name=>{
-    const key=norm(name).replace(/ 2026$/,"");
-    return key==="PLAN COMPLEMENTARIO"?"PAC":key;
-  };
+  const yearOf=value=>String(value||"").match(/(?:^|\D)((?:19|20|21)\d{2})(?!\d)/)?.[1]||"";
+  function planOf(value){
+    const name=norm(value).replace(/[_()/.-]+/g," ").replace(/\s+/g," ").trim();
+    if(/\bPLAN COMPLEMENTARIO\b/.test(name))return "PAC";
+    return plans.find(k=>new RegExp("(?:^| )"+k+"(?= |\\d{4}|$)").test(name));
+  }
   const assert=(ok,message)=>{if(!ok)throw Error(message);};
-  const templateError="Conserva las cuatro tablas dinámicas del libro original en CONSOLIDADO 2026.";
+  const templateError="La tabla debe agrupar por descripción y mes, con cantidad de órdenes y, si corresponde, valor bruto.";
+  const labelFor=plan=>labels[plans.indexOf(plan)];
+  function suggestSheet(names,plan,year,linked){
+    const candidates=names.filter(n=>planOf(n)===plan&&(!year||yearOf(n)===year));
+    if(names.includes(linked)&&(!year||!yearOf(linked)||yearOf(linked)===year)&&
+        (!planOf(linked)||planOf(linked)===plan))return linked;
+    return candidates.length===1?candidates[0]:"";
+  }
+  function validateSelection(catalog,selection){
+    const group=catalog.targets.find(x=>x.name===selection?.target);
+    assert(group,"Selecciona la hoja del consolidado que quieres actualizar.");
+    assert(Array.isArray(selection.sources)&&selection.sources.length,"Selecciona al menos una tabla para actualizar.");
+    const ids=new Set(),used=new Set();
+    for(const {id,sheet} of selection.sources){
+      const item=group.tables.find(x=>x.id===id);
+      assert(item&&!ids.has(id),"Revisa las tablas seleccionadas para "+group.name+".");
+      assert(sheet&&catalog.sheets.includes(sheet),"Elige la hoja de origen de "+item.label+".");
+      assert(!used.has(sheet),"Selecciona hojas de origen distintas para cada tabla.");
+      assert(!planOf(sheet)||planOf(sheet)===item.plan,"La hoja "+sheet+" no corresponde a "+item.label+".");
+      const year=yearOf(sheet);
+      assert(!group.year||!year||group.year===year||selection.allowOtherYear===true,
+        "La hoja "+sheet+" es de otro año. Revisa la selección antes de actualizar.");
+      ids.add(id);used.add(sheet);
+    }
+    return group;
+  }
   function monthIndex(value){
     const s=norm(value).replace(/\.$/,"");
     if(/^0?[1-9]$|^1[0-2]$/.test(s))return Number(s)-1;
@@ -124,32 +151,8 @@ const Consolidado=(()=>{
     const workbook=await get("xl/workbook.xml"),rels=await relations("xl/workbook.xml");
     const part=(kind,el)=>rels.find(r=>r.kind===kind&&(!el||r.id===relId(el)))?.path;
     const sheets=all(workbook,"sheet").map(s=>({name:attr(s,"name"),path:part("worksheet",s)}));
-    const target=sheets.find(s=>norm(s.name)==="CONSOLIDADO 2026");
-    assert(target?.path,"No se encontró la hoja CONSOLIDADO 2026. Selecciona el libro completo de especialistas.");
-    const pivots=(await relations(target.path)).filter(r=>r.kind==="pivotTable");
-    assert(pivots.length===4,templateError);
-    const paths=new Set(pivots.map(p=>p.path)),owners=new Set(),recordsUsed=new Set(),tables=[];
-    for(const {path} of pivots){
-      const pt=await get(path);
-      const cachePath=(await relations(path)).find(r=>r.kind==="pivotCacheDefinition")?.path;
-      const id=attr(pt,"cacheId"),entry=all(workbook,"pivotCache").find(n=>attr(n,"cacheId")===id);
-      assert(entry&&cachePath&&part("pivotCacheDefinition",entry)===cachePath&&!owners.has(cachePath),templateError);
-      const cache=await get(cachePath),source=child(child(cache,"cacheSource"),"worksheetSource");
-      const recordPath=(await relations(cachePath)).find(r=>r.kind==="pivotCacheRecords")?.path;
-      assert(recordPath&&zip.entries.has(recordPath)&&!recordsUsed.has(recordPath)&&source,templateError);
-      owners.add(cachePath);recordsUsed.add(recordPath);
-      const name=attr(source,"sheet"),plan=planOf(name),sheet=sheets.find(s=>norm(s.name)===norm(name));
-      assert(sheet?.path&&plans.includes(plan)&&!tables.some(t=>t.plan===plan),
-        "Revisa las hojas de origen de 2026. Se necesitan Particular, Póliza, PAC y Unisalud.");
-      const loc=rect(attr(child(pt,"location"),"ref"));
-      assert(loc.first>=2&&loc.end>=loc.first+3&&loc.width>=5&&loc.width<=27&&loc.width%2===1&&
-        +attr(child(pt,"location"),"firstDataRow")===3,templateError);
-      tables.push({plan,name,pt,path,cache,source,cachePath,recordPath,sheet,loc,id});
-    }
-    for(const name of zip.entries.keys()){
-      if(!/^xl\/pivotTables\/[^/]+\.xml$/i.test(name)||paths.has(name))continue;
-      const other=await get(name);
-      assert(!tables.some(t=>t.id===attr(other,"cacheId")),"Otra tabla comparte los datos de este informe. Usa el libro con las tablas independientes.");
+    for(const sheet of sheets){
+      sheet.pivots=sheet.path?(await relations(sheet.path)).filter(r=>r.kind==="pivotTable"):[];
     }
     const sstPath=part("sharedStrings"),sharedBytes=sstPath?await zip.read(sstPath):null;
     const sst=sharedBytes?xmlFrom(sharedBytes).documentElement:null;
@@ -159,8 +162,99 @@ const Consolidado=(()=>{
     const dates=children(child(styles,"cellXfs"),"xf").map(n=>{
       const id=+attr(n,"numFmtId");return formatStyle(id,masks.get(id)).isDate;
     });
-    return {zip,get,output:await get(target.path),target:target.path,strings,index,sstPath,sst,sharedBytes,dates,
-      epoch1904:on(child(workbook,"workbookPr"),"date1904"),tables:tables.sort((a,b)=>a.loc.first-b.loc.first)};
+    const sources=sheets.filter(s=>s.path&&!s.pivots.length).map(s=>s.name);
+    const targets=[],groups=new Map();
+    for(const sheet of sheets){
+      if(!sheet.pivots.length)continue;
+      // Las pestañas auxiliares de Excel también pueden tener una tabla de detalle.
+      if(sheet.pivots.length===1&&!/CONSOLIDAD/.test(norm(sheet.name)))continue;
+      const year=yearOf(sheet.name),output=await get(sheet.path);
+      const titles=new Map(children(child(output,"sheetData"),"row").map(r=>[+attr(r,"r"),cellsOf(r).get(0)]));
+      const tables=[];
+      for(const {path} of sheet.pivots){
+        const pt=await get(path),location=child(pt,"location");
+        const id=attr(pt,"name"),cacheId=attr(pt,"cacheId");
+        const entry=all(workbook,"pivotCache").find(n=>attr(n,"cacheId")===cacheId);
+        const cachePath=(await relations(path)).find(r=>r.kind==="pivotCacheDefinition")?.path;
+        if(!entry||!id||!cachePath||part("pivotCacheDefinition",entry)!==cachePath)break;
+        const cache=await get(cachePath),source=child(child(cache,"cacheSource"),"worksheetSource");
+        const recordPath=(await relations(cachePath)).find(r=>r.kind==="pivotCacheRecords")?.path;
+        if(!source||!recordPath||!zip.entries.has(recordPath)||!/^A\d+:[A-Z]+\d+$/.test((attr(location,"ref")||"").replace(/\$/g,"")))break;
+        const loc=rect(attr(location,"ref")),metrics=children(child(pt,"dataFields"),"dataField").length;
+        const heading=titles.get(loc.first-1);
+        const linked=attr(source,"sheet"),plan=planOf(heading&&xmlValue(heading,strings))||planOf(linked);
+        if(!plan||tables.some(t=>t.id===id)||![1,2].includes(metrics)||loc.first<2||
+          loc.end<loc.first+metrics+1||loc.width<1+metrics*2||loc.width>1+metrics*13||
+          (loc.width-1)%metrics||+attr(location,"firstDataRow")!==1+metrics)break;
+        const proposed=suggestSheet(sources,plan,year,linked);
+        tables.push({id,cacheId,plan,path,pt,cache,cachePath,source,recordPath,loc,metrics,proposed});
+      }
+      if(tables.length!==sheet.pivots.length)continue;
+      tables.sort((a,b)=>a.loc.first-b.loc.first);
+      groups.set(sheet.name,{target:sheet.path,output,tables});
+      targets.push({name:sheet.name,year,tables:tables.map(t=>({id:t.id,plan:t.plan,label:labelFor(t.plan),
+        sheet:t.proposed,hasValue:t.metrics===2}))});
+    }
+    assert(targets.length,"No se encontró un consolidado con tablas dinámicas de especialistas. Selecciona el Excel completo.");
+    return {zip,get,workbook,relations,sheets,groups,catalog:{targets,sheets:sources},strings,index,sstPath,sst,sharedBytes,dates,
+      epoch1904:on(child(workbook,"workbookPr"),"date1904")};
+  }
+  async function inspect(file){
+    return (await openBook(file)).catalog;
+  }
+
+  // Al copiar un año, Excel puede seguir usando la misma caché en las dos hojas.
+  // Separar únicamente la tabla que cambia, sin tocar las referencias de las otras.
+  async function isolateCaches(book,selected,changes,added){
+    const {zip,get,workbook,relations}=book;
+    const uses=new Map();
+    for(const p of zip.entries.keys()){
+      if(!/^xl\/pivotTables\/[^/]+\.xml$/i.test(p))continue;
+      const id=attr(await get(p),"cacheId");
+      uses.set(id,(uses.get(id)||0)+1);
+    }
+    const shared=selected.filter(t=>uses.get(t.cacheId)>1);
+    if(!shared.length)return;
+    const cacheList=child(workbook,"pivotCaches"),wbLinks=await get("xl/_rels/workbook.xml.rels");
+    const types=await get("[Content_Types].xml");
+    const relPath=path=>path.replace(/([^/]+)$/,"_rels/$1.rels");
+    const link=(root,kind)=>children(root,"Relationship").find(n=>attr(n,"Type").endsWith("/"+kind));
+    const ids=children(wbLinks,"Relationship").map(n=>attr(n,"Id"));
+    let rid=0,num=0,nextId=Math.max(0,...children(cacheList,"pivotCache").map(n=>+attr(n,"cacheId")));
+    assert(Number.isSafeInteger(nextId)&&nextId+shared.length<4294967295,templateError);
+    for(const t of shared){
+      const oldDefinition=t.cachePath,oldRecords=t.recordPath;
+      let definition,records;
+      do{
+        num++;
+        definition="xl/pivotCache/pivotCacheDefinition"+num+".xml";
+        records="xl/pivotCache/pivotCacheRecords"+num+".xml";
+      }while([definition,records,relPath(definition)].some(n=>zip.entries.has(n)||added.has(n)));
+      const ptLinks=await get(relPath(t.path)),cacheLinks=await get(relPath(oldDefinition));
+      const ptLink=link(ptLinks,"pivotCacheDefinition"),recordLink=link(cacheLinks,"pivotCacheRecords");
+      assert(ptLink&&recordLink&&(await relations(oldDefinition)).length===1,templateError);
+      set(ptLink,{Target:"../"+definition.slice(3)});
+      set(recordLink,{Target:records.split("/").pop()});
+      changes.set(relPath(t.path),serialize(ptLinks));changes.set(relPath(definition),serialize(cacheLinks));
+      for(const [prior,path] of [[oldDefinition,definition],[oldRecords,records]]){
+        const source=children(types,"Override").find(n=>attr(n,"PartName")==="/"+prior);
+        assert(source,templateError);
+        add(types,"Override",{PartName:"/"+path,ContentType:attr(source,"ContentType")});
+        added.add(path);
+      }
+      added.add(relPath(definition));
+      do{rid++;}while(ids.includes("rId"+rid));
+      const newId="rId"+rid;
+      add(wbLinks,"Relationship",{Id:newId,Type:attr(ptLink,"Type"),Target:definition.slice(3)});
+      const entry=add(cacheList,"pivotCache",{cacheId:++nextId});
+      entry.setAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","r:id",newId);
+      set(t.pt,{cacheId:nextId});
+      t.cache.removeAttribute("xr:uid");
+      t.cachePath=definition;t.recordPath=records;
+    }
+    changes.set("xl/workbook.xml",serialize(workbook));
+    changes.set("xl/_rels/workbook.xml.rels",serialize(wbLinks));
+    changes.set("[Content_Types].xml",serialize(types));
   }
 
   // Leer los campos reales de la tabla aunque su rango termine en un mes anterior.
@@ -177,15 +271,16 @@ const Consolidado=(()=>{
       fields.pop().remove();pfields.pop().remove();
       counted(child(cache,"cacheFields"));counted(child(pt,"pivotFields"));
     }
+    const paired=table.metrics===2;
     assert(fields.length===pfields.length&&range.width===fields.length&&range.width<=512&&
-      row.length===1&&col.length===2&&attr(col[1],"x")==="-2"&&data.length===2&&
-      attr(data[0],"subtotal")==="count"&&[null,"sum"].includes(attr(data[1],"subtotal"))&&
+      row.length===1&&col.length===table.metrics&&data.length===table.metrics&&
+      attr(data[0],"subtotal")==="count"&&(!paired||(attr(col[1],"x")==="-2"&&[null,"sum"].includes(attr(data[1],"subtotal"))))&&
       !child(pt,"pageFields")&&!child(pt,"filters"),templateError);
-    const d=+attr(row[0],"x"),m=+attr(col[0],"x"),q=+attr(data[0],"fld"),v=+attr(data[1],"fld");
+    const d=+attr(row[0],"x"),m=+attr(col[0],"x"),q=+attr(data[0],"fld"),v=paired?+attr(data[1],"fld"):-1;
     const names=fields.map(f=>norm(attr(f,"name")));
-    assert(names[d]==="DESCRIPCION"&&names[m]==="MES"&&names[v]==="VALOR BRUTO"&&
-      names[q]===(["PAC","POLIZA"].includes(plan)?"ORDEN CLINICA":"NUMERO ORDEN"),
-      "Revisa los campos de "+table.name+". La tabla debe contar órdenes y sumar el valor bruto por mes y descripción.");
+    assert(names[d]==="DESCRIPCION"&&names[m]==="MES"&&(!paired||names[v]==="VALOR BRUTO")&&
+      ["NUMERO ORDEN","ORDEN CLINICA"].includes(names[q]),
+      "Revisa los campos de "+table.name+". La tabla debe contar órdenes por mes y descripción.");
     function existing(n){
       const old=child(fields[n],"sharedItems");
       return children(child(pfields[n],"items"),"item").filter(i=>i.hasAttribute("x")).map(i=>{
@@ -242,7 +337,7 @@ const Consolidado=(()=>{
     }
     assert(checked&&rows.length,"No hay registros en "+table.name+". Conserva la base acumulada con sus encabezados.");
     const stats=summarize(table.plan,rows);
-    const order=table.plan==="PARTICULAR"?specialties:previous.map(r=>r.key);
+    const order=table.plan==="PARTICULAR"&&table.metrics===2?specialties:previous.map(r=>r.key);
     const keys=Array.from(new Set([...order,...rawDescriptions.keys()])).filter(k=>rawDescriptions.has(k));
     const visible=keys.filter(k=>stats.details.has(k)||(!k&&table.plan==="UNISALUD"));
     assert(visible.length,"No hay servicios que correspondan a la tabla de "+table.name+". Revisa las descripciones.");
@@ -278,7 +373,7 @@ const Consolidado=(()=>{
   function cacheData(table,lastMonth){
     const {range,last,cache,source,fields,rows,m,d,keys,rawMonths,rawDescriptions,hasBlank}=table;
     const size=last-range.first;
-    set(source,{ref:"A"+range.first+":"+colName(fields.length-1)+last});
+    set(source,{sheet:table.name,ref:"A"+range.first+":"+colName(fields.length-1)+last});
     set(cache,{recordCount:size,refreshOnLoad:"0",invalid:"0",saveData:"1"});
     const axes=new Map(),stats=fields.map(fieldStats);
     const monthKeys=Array.from({length:lastMonth+1},(_,i)=>i);
@@ -361,10 +456,13 @@ const Consolidado=(()=>{
     add(add(rows,"i",{t:"grand"}),"x");
     for(let i=0;i<=lastMonth;i++){
       const a=add(cols,"i");
-      add(a,"x",{v:i||null});add(a,"x");
-      add(add(cols,"i",{r:1,i:1}),"x",{v:1});
+      add(a,"x",{v:i||null});
+      if(table.metrics===2){
+        add(a,"x");
+        add(add(cols,"i",{r:1,i:1}),"x",{v:1});
+      }
     }
-    for(let i=0;i<2;i++)add(add(cols,"i",{t:"grand",i:i||null}),"x");
+    for(let i=0;i<table.metrics;i++)add(add(cols,"i",{t:"grand",i:i||null}),"x");
     counted(rows);counted(cols);
   }
 
@@ -387,16 +485,17 @@ const Consolidado=(()=>{
   function writeSheet(book,lastMonth,changes){
     const {output,tables,strings}=book,sheetData=child(output,"sheetData");
     const original=children(sheetData,"row");
-    assert(original.length<=10000&&!all(sheetData,"f").length,"Conserva las tablas de CONSOLIDADO 2026 sin fórmulas añadidas.");
+    assert(original.length<=10000&&!all(sheetData,"f").length,"Conserva las tablas del consolidado sin fórmulas añadidas.");
     const rows=new Map(original.map(line=>[+attr(line,"r"),line]));
     const sharedCount=()=>all(sheetData,"c").filter(c=>attr(c,"t")==="s").length;
-    const initial=sharedCount(),width=1+2*(lastMonth+2),lastCol=colName(width-1);
-    const widths=child(output,"cols");
-    if(widths&&width>tables[0].loc.width){
+    const initial=sharedCount();
+    const widthFor=t=>t.stats?1+t.metrics*(lastMonth+2):t.loc.width;
+    const maxWidth=Math.max(...tables.map(widthFor)),widths=child(output,"cols");
+    if(widths&&tables.some(t=>widthFor(t)>t.loc.width)){
       const max=Math.max(0,...children(widths,"col").map(c=>+attr(c,"max")));
-      for(let i=max+1;i<=width;i++)add(widths,"col",{min:i,max:i,width:17.5,customWidth:1});
+      for(let i=max+1;i<=maxWidth;i++)add(widths,"col",{min:i,max:i,width:17.5,customWidth:1});
     }
-    let next=1,delta=0,highest=0,widest=width;
+    let next=1,delta=0,highest=0,widest=maxWidth;
     const lineNumbers=new Map();
     const emit=(row,n)=>{
       set(row,{r:n});
@@ -415,27 +514,39 @@ const Consolidado=(()=>{
     }
     list(sheetData);
     for(const table of tables){
-      const {loc,visible,stats,pt,rawDescriptions}=table;
-      const oldStart=loc.first,oldWidth=loc.width;
-      assert(oldStart>=next&&loc.end<=10000&&rows.has(oldStart-1)&&rows.has(loc.end),templateError);
+      const {loc,visible,stats,pt,rawDescriptions,metrics}=table;
+      const oldStart=loc.first,oldWidth=loc.width,headerRows=1+metrics;
+      const width=widthFor(table),lastCol=colName(width-1);
+      assert(oldStart>next&&loc.end<=10000&&rows.has(oldStart-1)&&rows.has(loc.end),templateError);
+      const start=oldStart+delta;
+      lineNumbers.set(oldStart-1,{n:start-1,width,selected:!!stats});
+      if(!stats){
+        // Si crece la tabla anterior, trasladar el bloque intacto junto con su referencia.
+        if(delta){
+          set(child(pt,"location"),{ref:"A"+start+":"+lastCol+(loc.end+delta)});
+          changes.set(table.path,serialize(pt));
+        }
+        copyUntil(loc.end+1);
+        continue;
+      }
       copyUntil(oldStart-1);
-      const start=oldStart+delta,end=start+3+visible.length;
+      const end=start+headerRows+visible.length;
       set(child(pt,"location"),{ref:"A"+start+":"+lastCol+end});
       const title=rows.get(oldStart-1).cloneNode(true);
-      const titleCells=cellsOf(title),oldEdge=titleCells.get(oldWidth-3);
+      const edge=metrics===1?1:3,titleCells=cellsOf(title),oldEdge=titleCells.get(oldWidth-edge);
       if(oldEdge&&width!==oldWidth){
-        for(const [c,cell] of titleCells)if(c>=width-2&&c<=oldWidth-3){
+        for(const [c,cell] of titleCells)if(c>width-edge&&c<=oldWidth-edge){
           assert(xmlValue(cell,strings)==null,templateError);cell.remove();
         }
-        for(let c=1;c<=width-3;c++){
+        for(let c=1;c<=width-edge;c++){
           let cell=titleCells.get(c);
           if(!cell)cell=add(title,"c",{r:colName(c)+(start-1)});
-          else if(c>oldWidth-3)assert(xmlValue(cell,strings)==null,templateError);
-          if(c>1)set(cell,{s:attr(c===width-3?oldEdge:titleCells.get(2),"s")});
+          else if(c>oldWidth-edge)assert(xmlValue(cell,strings)==null,templateError);
+          if(c>1)set(cell,{s:attr(c===width-edge?oldEdge:titleCells.get(2),"s")});
         }
         set(title,{spans:"1:"+width});
       }
-      lineNumbers.set(oldStart-1,start-1);emit(title,start-1);
+      emit(title,start-1);
       const templates=new Map();
       for(let i=oldStart;i<=loc.end;i++){
         const ref=rows.get(i);
@@ -444,7 +555,7 @@ const Consolidado=(()=>{
         for(const [c,cell] of cols){
           if(c>=oldWidth)assert(xmlValue(cell,strings)==null,"Deja libre el espacio a la derecha de las tablas dinámicas.");
         }
-        if(i>=oldStart+3&&i<loc.end){
+        if(i>=oldStart+headerRows&&i<loc.end){
           const label=xmlValue(cols.get(0),strings);
           templates.set(label==="(en blanco)"?"":norm(label),ref);
         }
@@ -461,37 +572,41 @@ const Consolidado=(()=>{
         }
         for(let c=0;c<width;c++){
           let origin=c;
-          if(c>=width-2)origin=oldWidth-(width-c);
-          else if(c>=oldWidth-2){
-            const pairs=(oldWidth-3)/2;
-            origin=1+2*(pairs<2?0:(Math.floor((c-1)/2)%2))+(c-1)%2;
+          if(c>=width-metrics)origin=oldWidth-(width-c);
+          else if(c>=oldWidth-metrics){
+            const monthsInTemplate=(oldWidth-1-metrics)/metrics;
+            origin=1+metrics*(monthsInTemplate<2?0:(Math.floor((c-1)/metrics)%2))+(c-1)%metrics;
           }
           const src=autoHeight&&c===0&&long?cellsOf(long).get(0):cols.get(origin);
           fillCell(book,row,c,n,attr(src,"s"),values[c]);
         }
         emit(row,n);
       }
-      for(let j=0;j<3;j++){
+      for(let j=0;j<headerRows;j++){
         const ref=rows.get(oldStart+j),cols=cellsOf(ref);
         const read=c=>cols.has(c)?xmlValue(cols.get(c),strings):null;
         const header=[read(0)];
         for(let i=0;i<=lastMonth;i++){
-          if(j===0)header.push(i===0?read(1):null,null);
-          if(j===1)header.push(months[i],null);
+          if(j===0)header.push(i===0?read(1):null);
+          if(j===1)header.push(months[i]);
+          if(j<2&&metrics===2)header.push(null);
           if(j===2)header.push(read(1)||"Cantidad",read(2)||"Total");
         }
-        header.push(read(oldWidth-2),read(oldWidth-1));
+        for(let c=oldWidth-metrics;c<oldWidth;c++)header.push(read(c));
         writeRow(ref,start+j,header);
       }
       function values(label,group){
         const out=[label];
-        for(const x of [...group.slice(0,lastMonth+1),group[12]])out.push(x.count,x.cents==null?null:x.cents/100);
+        for(const x of [...group.slice(0,lastMonth+1),group[12]]){
+          out.push(x.count);
+          if(metrics===2)out.push(x.cents==null?null:x.cents/100);
+        }
         return out;
       }
       visible.forEach((key,i)=>{
         const label=rawDescriptions.get(key)??"(en blanco)";
         const template=templates.get(key);
-        writeRow(template||regular||rows.get(oldStart+3),start+3+i,
+        writeRow(template||regular||rows.get(oldStart+headerRows),start+headerRows+i,
           values(label,stats.details.get(key)||series()),true,!key,!template&&label.length>34);
       });
       writeRow(rows.get(loc.end),end,values("Total general",stats.total));
@@ -502,10 +617,11 @@ const Consolidado=(()=>{
     assert(maxRow<=10000,templateError);
     copyUntil(maxRow+1);
     for(const merge of children(child(output,"mergeCells"),"mergeCell")){
-      const range=attr(merge,"ref").match(/^B(\d+):([A-Z]+)(\d+)$/);
-      assert(range&&range[1]===range[3]&&lineNumbers.has(+range[1]),templateError);
-      const n=lineNumbers.get(+range[1]);
-      set(merge,{ref:"B"+n+":"+colName(width-3)+n});
+      const range=attr(merge,"ref").match(/^([AB])(\d+):([A-Z]+)(\d+)$/);
+      assert(range&&range[2]===range[4]&&lineNumbers.has(+range[2]),templateError);
+      const {n,width,selected}=lineNumbers.get(+range[2]);
+      const right=selected?colName(width-(range[1]==="A"?1:3)):range[3];
+      set(merge,{ref:range[1]+n+":"+right+n});
     }
     const dimension=child(output,"dimension");
     if(dimension)set(dimension,{ref:"A1:"+colName(widest-1)+highest});
@@ -519,17 +635,24 @@ const Consolidado=(()=>{
     }
   }
 
-  async function update(file,progress=()=>{}){
+  async function update(file,selection,progress=()=>{}){
     progress("Revisando la estructura del libro…");
-    const book=await openBook(file),changes=new Map();
-    for(const t of book.tables){
-      progress("Revisando "+labels[plans.indexOf(t.plan)]+"…");
-      readTable(book,t,await book.get(t.sheet.path));
+    const book=await openBook(file),changes=new Map(),added=new Set();
+    const group=validateSelection(book.catalog,selection);
+    Object.assign(book,book.groups.get(group.name));
+    const sources=new Map(selection.sources.map(x=>[x.id,x.sheet]));
+    const selected=book.tables.filter(t=>sources.has(t.id));
+    for(const t of selected){
+      t.name=sources.get(t.id);
+      const sheet=book.sheets.find(s=>s.name===t.name);
+      progress("Revisando "+t.name+"…");
+      readTable(book,t,await book.get(sheet.path));
     }
-    const last=Math.max(...book.tables.map(t=>t.stats.last));
-    assert(last>=0&&last<12,"No se encontraron meses de 2026.");
-    for(const t of book.tables){
-      progress("Actualizando "+labels[plans.indexOf(t.plan)]+"…");
+    const last=Math.max(...selected.map(t=>t.stats.last));
+    assert(last>=0&&last<12,"No se encontraron meses en las hojas seleccionadas.");
+    await isolateCaches(book,selected,changes,added);
+    for(const t of selected){
+      progress("Actualizando "+labelFor(t.plan)+"…");
       const {axes,records}=cacheData(t,last);
       pivotFields(t,axes,last);
       changes.set(t.recordPath,records);
@@ -537,13 +660,14 @@ const Consolidado=(()=>{
     }
     writeSheet(book,last,changes);
     progress("Preparando el Excel actualizado…");
-    const blob=await MedFiles.replaceParts(book.zip,changes);
-    const tables=plans.map((plan,i)=>{
-      const {total,withoutOrder,amountsMissing}=book.tables.find(t=>t.plan===plan).stats;
-      return {plan,label:labels[i],total,withoutOrder,amountsMissing};
+    const blob=await MedFiles.replaceParts(book.zip,changes,added);
+    const tables=selected.map(t=>{
+      const {total,withoutOrder,amountsMissing}=t.stats;
+      return {plan:t.plan,label:labelFor(t.plan),source:t.name,hasValue:t.metrics===2,total,withoutOrder,
+        amountsMissing:t.metrics===2?amountsMissing:0};
     });
-    return {blob,tables,last};
+    return {blob,tables,last,target:group.name,year:group.year};
   }
-  return {update,months,specialties,monthIndex,summarize};
+  return {inspect,update,months,specialties,monthIndex,summarize,yearOf,suggestSheet,validateSelection};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=Consolidado;
