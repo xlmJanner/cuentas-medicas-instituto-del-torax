@@ -19,18 +19,38 @@
   function storeZip(files){
     const chunks=[],central=[];let offset=0;
     for(const [name,content] of files){
-      const data=utf8.encode(content),filename=utf8.encode(name),checksum=crc(data);
+      const raw=typeof content==="string"?utf8.encode(content):null,filename=utf8.encode(name);
+      const {data,method,size,checksum}=raw?{data:raw,method:0,size:raw.length,checksum:crc(raw)}:content;
       const local=new Uint8Array(30+filename.length),lv=new DataView(local.buffer);
       lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(12,33,true);
-      lv.setUint32(14,checksum,true);lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,filename.length,true);local.set(filename,30);
+      lv.setUint16(6,2048,true);lv.setUint16(8,method,true);
+      lv.setUint32(14,checksum,true);lv.setUint32(18,data.length,true);lv.setUint32(22,size,true);lv.setUint16(26,filename.length,true);local.set(filename,30);
       const c=new Uint8Array(46+filename.length),cv=new DataView(c.buffer);
       cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(14,33,true);
-      cv.setUint32(16,checksum,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);cv.setUint16(28,filename.length,true);cv.setUint32(42,offset,true);c.set(filename,46);
+      cv.setUint16(8,2048,true);cv.setUint16(10,method,true);
+      cv.setUint32(16,checksum,true);cv.setUint32(20,data.length,true);cv.setUint32(24,size,true);cv.setUint16(28,filename.length,true);cv.setUint32(42,offset,true);c.set(filename,46);
       chunks.push(local,data);central.push(c);offset+=local.length+data.length;
     }
     const length=central.reduce((a,c)=>a+c.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);
     ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,length,true);ev.setUint32(16,offset,true);
     return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  }
+  // Reutilizar las entradas originales del ZIP para conservar hojas y archivos binarios intactos.
+  async function replaceParts(zip,changes){
+    for(const path of changes.keys())if(!zip.entries.has(path))throw Error("El libro está incompleto.");
+    const parts=[];
+    for(const path of zip.entries.keys()){
+      if(!changes.has(path)){parts.push([path,zip.packed(path)]);continue;}
+      const raw=utf8.encode(changes.get(path));
+      let data=raw,method=0,stream;
+      try{stream=new CompressionStream("deflate-raw");}catch{ /* ZIP también admite entradas sin comprimir. */ }
+      if(stream){
+        data=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(stream)).arrayBuffer());
+        method=8;
+      }
+      parts.push([path,{data,method,size:raw.length,checksum:crc(raw)}]);
+    }
+    return storeZip(parts);
   }
   function colName(index){let name="";for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+((n-1)%26))+name;return name;}
   function xlsxReport(rows,numeric=false){return xlsxSheets([["Conciliación",rows]],numeric);}
@@ -89,6 +109,6 @@
       }
     }
   }
-  Object.assign(MedFiles,{csvReport,xlsxReport,xlsxSheets});
+  Object.assign(MedFiles,{csvReport,xlsxReport,xlsxSheets,colName,replaceParts});
   MedEngine.reportRows=reportRows;
 })();

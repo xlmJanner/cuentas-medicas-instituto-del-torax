@@ -6,6 +6,14 @@ Al recargar, la sesión de la pestaña se restaura automáticamente mientras sig
 
 La cuenta principal define su contraseña mediante un enlace privado de activación. En **Mi cuenta** puede cambiar su nombre, nombre de usuario, correo y contraseña. Al crear un compañero en **Usuarios y permisos**, se genera un enlace personal de un solo uso válido durante 24 horas. El administrador puede generar uno nuevo desde **Editar**. Cada consulta de autorización se verifica en el servicio de cuentas.
 
+## Versión 20261223-1 · Tabla dinámica
+
+En **Espacio de trabajo → Tabla dinámica**, selecciona el libro XLSX de especialistas con las cuatro hojas de 2026 actualizadas y las tablas dinámicas originales. Se requieren los permisos de cruce y exportación. El archivo se procesa en la pestaña sin enviarlo al servidor. Al salir del módulo se descarta el resultado.
+
+El portal revisa las filas de Particular, Póliza, PAC y Unisalud, actualiza los rangos de origen y las cuatro tablas de **CONSOLIDADO 2026**. PAC corresponde a Plan Complementario. Para Particular se aplican las nueve especialidades que se muestran en pantalla. La cantidad cuenta órdenes no vacías y el valor suma la columna VALOR BRUTO, incluso cuando falta el número de orden.
+
+Elige un mes o el acumulado para revisar los resultados. **Descargar Excel actualizado** guarda una copia completa con todos los períodos, las hojas de origen y el consolidado de 2025 intactos. En cada actualización incluye los datos acumulados hasta el nuevo mes. Si un mes o un importe no se reconoce, corrige la fila indicada en el archivo de origen y vuelve a cargarlo.
+
 ## Versión 20261221-4 · Gestión del equipo
 
 La interfaz se publica en GitHub Pages desde main. La rama fuentes contiene el Worker, sus pruebas y una copia editable de la interfaz. Para verificar los dos componentes usa Node 24 y ejecuta `node --test tests/*.cjs` en main y `node scripts/compilar.mjs && node --test tests/*.mjs` en fuentes. El servicio y el sitio se publican por separado, primero el servicio. Usa únicamente datos ficticios en pruebas y nunca subas secretos, exportaciones reales o soportes a Git.

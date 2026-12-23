@@ -29,6 +29,7 @@ function view() {
   if(requested==="asistencia"&&Portal.crossAllowed)return "asistencia";
   if(requested==="multicruce" && Portal.crossAllowed)return "cruce";
 
+  if(requested==="tabla-dinamica"&&Portal.canExport&&Portal.crossAllowed)return requested;
   if(requested==="duplicados" && Portal.canExport&&Portal.crossAllowed)return "duplicados";
   if(requested==="cruce"&&Portal.crossAllowed)return "cruce";
   if(typeof Workspace!=="undefined"&&Workspace.allowed(requested))return requested;
@@ -49,7 +50,7 @@ function moduleTabs(v){
 
 const navItem=(id,label,icon)=>'<a class="nav-link" href="#'+id+'" data-nav="'+id+'">'+ic(icon)+esc(label)+'</a>';
 const navSection=(label,icon,items)=>items.length?'<details class="nav-folder"><summary>'+ic(icon)+'<span>'+esc(label)+'</span><span class="nav-arrow">'+ic("right")+'</span></summary><nav aria-label="'+esc(label)+'">'+items.map(i=>navItem(...i)).join("")+'</nav></details>':"";
-const workNav=[["guia-facturacion","Guía de facturación","book"],...(Portal.crossAllowed?[["cruce","Cruce de bases","merge"]]:[]),...(Portal.canExport&&Portal.crossAllowed?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.crossAllowed?[["excel","Herramientas de Excel","sheet"]]:[])];
+const workNav=[["guia-facturacion","Guía de facturación","book"],...(Portal.crossAllowed?[["cruce","Cruce de bases","merge"]]:[]),...(Portal.canExport&&Portal.crossAllowed?[["duplicados","Quitar duplicados","filter"]]:[]),...(Portal.crossAllowed?[["excel","Herramientas de Excel","sheet"]]:[]),...(Portal.canExport&&Portal.crossAllowed?[["tabla-dinamica","Tabla dinámica","grid"]]:[])];
 
 const followNav=Portal.canCross?[["glosas","Glosas y devoluciones","alert"],["pagos","Conciliación de pagos","intersect"],["indicadores","Indicadores","grid"]]:[];
 const adminNav=[...(Portal.canManage?[["usuarios","Usuarios y permisos","shield"]]:[]),...(Portal.canCross?[["historial","Historial de actividades","book"]]:[])];
@@ -71,7 +72,7 @@ if(Portal.canExport){
 $(".brand").href=navHash(Portal.start);
 }
 $(".skip").addEventListener("click",event=>{event.preventDefault();$("#main").focus();$("#main").scrollIntoView();});
-const titles={"guia-facturacion":"Guía de facturación",mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
+const titles={"tabla-dinamica":"Tabla dinámica","guia-facturacion":"Guía de facturación",mensajes:"Mensajes",ayuda:"Centro de ayuda",...(typeof Workspace!=="undefined"?Workspace.sections:{}),cruce:"Cruce de bases",duplicados:"Quitar duplicados",usuarios:"Usuarios y permisos"};
 const exportAction=action=>/^(?:export|xlsx|csv|rawExport|groupExport[01])$/.test(action);
 function actionAllowed(action) {
   if(action.startsWith("dedup"))return Portal.canExport;
@@ -102,6 +103,7 @@ function renderHelp(){
  const sections=[["Cargar archivos","Selecciona una base vacía, arrastra o elige un archivo XLSX, CSV, TSV o TXT. Revisa hoja y encabezados antes de importar. No se cargan ejemplos. Los originales guardados están en el archivo compartido, si el servidor lo tiene habilitado."]];
  sections.push(["Mensajes","Busca un compañero activo y selecciona su nombre. Puedes enviar texto, adjuntar un archivo de hasta 10 MB o grabar una nota de voz de hasta tres minutos. Detén la grabación y revisa el audio antes de enviarlo. Evita compartir información de pacientes."],["Pendientes y recordatorios","En Pendientes puedes crear, editar y completar tareas. Los avisos se muestran dentro del portal solo el día del recordatorio, según la hora de Colombia. Las tareas vencidas continúan en Pendientes."]);
  if(Portal.canCross)sections.push(["CRUCE DE BASES","Comienza con dos bases y pulsa Añadir Base para comparar hasta ocho. Elige las columnas de identificación y comparación, ejecuta el cruce y revisa coincidencias, ausencias y diferencias."],["Herramientas de Excel","Carga tus archivos, elige las columnas y operaciones de limpieza o validación. Comprueba la vista previa antes de exportar."],["Control de pagos","Registra factura, fecha, valor, deducciones y fecha de pago según tu permiso. Eliminar marca la descripción con ⟦Papelera⟧ y mueve la factura a Papelera y reserva su número. Para recuperarla selecciona Papelera y pulsa Restaurar. Consulta el listado, filtra por estado y actualiza para ver los registros disponibles."],["Historial de actividades","Revisa las actividades según tu permiso."]);
+ if(Portal.canExport&&Portal.crossAllowed)sections.push(["Tabla dinámica","Selecciona el libro de especialistas con los datos de 2026 en Particular, Póliza, PAC y Unisalud. La página actualiza las cuatro tablas, muestra los totales por mes y permite descargar una copia del libro completo."]);
  if(Portal.canExport)sections.push(["Quitar duplicados y exportar","Elige la clave y qué registro conservar. Revisa las filas retiradas, confirma y descarga una copia. Puedes deshacer la limpieza en la sesión."]);
  if(Portal.canManage)sections.push(["Usuarios y permisos","Administra las cuentas de acuerdo con tu nivel. No compartas credenciales. Los usuarios solo acceden a las funciones autorizadas."]);
 
@@ -113,6 +115,7 @@ function render(){
  Mensajes.leave();
  if(v==="mensajes"){Mensajes.render($("#page"));return;}
  if(v==="ayuda"){renderHelp();return;}
+ if(v==="tabla-dinamica"){TablaDinamica.render($("#page"));return;}
  if(v==="guia-facturacion"){GuiaFacturacion.render($("#page"));return;}
  if(typeof Workspace!=="undefined"&&Workspace.allowed(v)){ $("#page").innerHTML='<section class="hero"><div class="hero-copy"><h1>'+esc(heading)+'</h1><p>Gestión de cuentas médicas</p></div></section>'+moduleTabs(v)+'<div id="work"></div>';Workspace.render($("#work"),v);return;}
  const desc={asistencia:"Cruza las marcas de hipertensión y diabetes con las atenciones para revisar la asistencia a citas.",multicruce:"Compara hasta ocho archivos por documento, factura y campos seleccionados.",cruce:"Compara dos archivos o pulsa Añadir Base para cruzar hasta ocho.",duplicados:"Depura los pacientes repetidos de una base, revisa las filas y conserva un registro por clave seleccionada.",usuarios:"Crea cuentas para tu equipo y asigna los permisos según sus funciones."};

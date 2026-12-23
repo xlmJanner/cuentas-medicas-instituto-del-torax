@@ -6,7 +6,7 @@ const Access=(()=>{
   let reset=new URLSearchParams(location.hash.slice(1)).get("restablecer");
   let activation=reset||new URLSearchParams(location.hash.slice(1)).get("activar");
   const form=document.querySelector("#ingreso");
-  const sessionKey="torax-session-v3", version="20261221-4";
+  const sessionKey="torax-session-v3", version="20261223-1";
   const tabRead=()=>{try{return sessionStorage.getItem(sessionKey)||"";}catch{return "";}};
   const tabWrite=value=>{try{value?sessionStorage.setItem(sessionKey,value):sessionStorage.removeItem(sessionKey);}catch{}};
   let saved=activation?"":Dispositivo.read(),activeCookie="", tabToken=activation?"":tabRead();
@@ -59,7 +59,7 @@ const Access=(()=>{
     body.className="";body.dataset.uid=user.id;body.dataset.denied=JSON.stringify(user.level===1?[]:user.denied||[]);body.dataset.user=user.username;body.dataset.level=user.level;body.dataset.archive=String(user.filesEnabled===true);
     body.querySelector("#usuario-menu").textContent=user.name;
     body.querySelector(".account-chip")?.remove();
-    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js","asistencia.js"]:[]),...(user.level<=3?["exportar.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"gestion.js","portal.js","datos.js","informes.js","pagos.js","productividad.js","workspace.js","mensajes.js","guia-facturacion.js","app.js"]){
+    for(const file of ["engine.js","files.js","sesion.js","archivo.js",...(user.level<=4?["cruce.js","multicruce.js","asistencia.js"]:[]),...(user.level<=3?["exportar.js","consolidado.js","tabla-dinamica.js"]:[]),...(user.level<=2?["usuarios.js"]:[]),"gestion.js","portal.js","datos.js","informes.js","pagos.js","productividad.js","workspace.js","mensajes.js","guia-facturacion.js","app.js"]){
       await new Promise((ok,bad)=>{const s=document.createElement("script");s.src=new URL(file+"?v="+version,address);s.onload=ok;s.onerror=()=>bad(Error("No se pudo cargar "+file));document.head.append(s);});
     }
     document.querySelector("#cerrar-sesion").onclick=async e=>{e.preventDefault();try{await call("/api/salir",{});}finally{Dispositivo.forget();tabWrite("");try{for(const k of ["pago","tarea"])sessionStorage.removeItem("cm.form."+k);}catch{}token="";location.replace(address.href);}};
