@@ -58,7 +58,7 @@ test("Solo las tablas de la guía se pueden ampliar y el calendario se retiró d
 });
 test("Importación en pesos colombianos, encabezados y validación por fila",()=>{
  const h=["Factura","Fecha factura","Valor total","Anticipos / copagos","Retención 2 %","Abonos"],row=["a-35","06/01/2026","$ 1.000","100","","2026-01-06:500|2026-01-08:380"];
- const [p]=G.parseRows([h,row],[]);assert.equal(G.net(p),880);assert.equal(G.received(p),880);
+ const [p]=G.parseRows([h,row],[]);assert.equal(p.tax,18);assert.equal(G.net(p),882);assert.equal(G.received(p),880);assert.equal(G.balance(p),2);
  const updated=[...h];updated[5]="Pagos registrados";assert.deepEqual(G.parseRows([updated,row],[]),[p]);
  assert.throws(()=>G.parseRows([h,row,row],[]),/Fila 3/);
  assert.throws(()=>G.parseRows([h,row],[p]),/repetida/);
@@ -129,4 +129,29 @@ test("El menú mantiene la instalación y solo avisa cuando se pierde la conexi�
  nav.onLine=false;listeners.offline();assert.equal(offline,true);
  nav.onLine=true;listeners.online();assert.equal(offline,false);
  assert.match(read("portal.css"),/\.offline \.topbar:after\{content:"Sin conexión/);
+});
+test("Retención del 2 % sobre el valor a pagar antes de retener, redondeada al peso",()=>{
+ const p={...bill,total:1000000,advance:120000,energy:30000,dispute:50000,tax:123,entries:[{amount:200000,date:bill.date}]};
+ assert.equal(G.taxBase(p),800000);assert.equal(G.suggestedTax(p),16000);
+ assert.equal(G.suggestedTax({...p,tax:16000,entries:[]}),16000);
+ assert.equal(G.net({...p,tax:16000}),784000);
+ assert.equal(G.balance({...p,tax:16000}),584000);
+ for(const [base,expected] of [[0,0],[24,0],[25,1],[49,1],[50,1],[74,1],[75,2],[999999999999,20000000000]]){
+  assert.equal(G.suggestedTax({...p,total:base,advance:0,energy:0,dispute:0}),expected);
+ }
+ assert.equal(G.suggestedTax({...p,total:1}),0);
+ assert.ok(G.net({...p,total:1,tax:0})<0);
+});
+test("Importar calcula después de las demás deducciones y conserva la retención indicada, incluido cero",()=>{
+ const h=["Factura","Fecha factura","Valor total","Anticipos / copagos","Energía","Glosa","Retención 2 %"];
+ const row=["X1","2026-11-12","$ 1.000.000","120.000","30.000","50.000"];
+ const parse=tax=>G.parseRows([h,[...row,tax]],[])[0];
+ for(const [input,tax] of [["",16000],["  ",16000],[0,0],["15.500",15500]]){
+  const p=parse(input);assert.equal(p.tax,tax);assert.equal(G.net(p),800000-tax);
+ }
+ assert.equal(G.parseRows([h.slice(0,-1),row],[])[0].tax,16000);
+ const exempt=G.parseRows([h,["F",bill.date,100,40,30,30,""]],[])[0];
+ assert.equal(exempt.tax,0);assert.equal(G.net(exempt),0);
+ assert.throws(()=>G.parseRows([h,["E",bill.date,100,40,30,31,""]],[]),/Fila 2/);
+ assert.throws(()=>parse(800001),/Fila 2/);
 });
