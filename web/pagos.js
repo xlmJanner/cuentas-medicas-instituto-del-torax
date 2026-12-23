@@ -17,7 +17,6 @@ const ControlPagos=(()=>{
  const labels=["Fecha factura","Factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Valor a pagar","Fecha de pago"];
  const money=new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0});
  const net=Gestion.net;
- const tax=total=>Math.round(total/50);
  const values=p=>fields.map(k=>k==="net"?net(p):p[k]);
  function input(k,i){
   if(k==="net")return "";
@@ -32,10 +31,11 @@ const ControlPagos=(()=>{
   box.innerHTML=`<section class="section panel form-card">
    ${write?`<form><fieldset disabled>
     <h3 id="pay-title">Registrar factura</h3>
-    <p class="note">Usa pesos colombianos enteros. Se descuenta el 2 % del total, redondeado al peso. Puedes ajustar la retención. Deja la fecha de pago vacía si está pendiente. Evita datos de pacientes.</p>
+    <p class="note">La retención es el 2 % del valor a pagar después de restar anticipos o copagos, energía y glosa. Se redondea al peso y puedes ajustarla. Deja la fecha de pago vacía si está pendiente. Evita datos de pacientes.</p>
     <div class="pay-grid">${fields.map(input).join("")}
     <label class="field">Nota de glosa<input class="input" name="disputeNote" maxlength="500"></label>
     </div>
+    <p id="pay-base" class="note"></p>
     <div class="pay-toolbar"><output></output><button class="btn" type="button" id="pay-tax">Aplicar 2 %</button><button class="btn" type="button" id="pay-reset">Cancelar</button><button class="btn primary" id="pay-save">Guardar factura</button></div>
    </fieldset></form>`:""}
    <p role="status"></p>
@@ -127,9 +127,13 @@ const ControlPagos=(()=>{
    }
    readForm=read;
    function preview(){
-    if(auto)f.tax.value=tax(Number(f.total.value));
+    const p=read(),base=G.taxBase(p),suggested=G.suggestedTax(p);
+    if(auto){p.tax=suggested;f.tax.value=String(suggested);}
     f.paid.min=f.date.value||"0001-01-01";
-    q("output").textContent="Valor a pagar · "+money.format(net(read()));
+    q("#pay-base").textContent=base<0?"Las deducciones superan el valor total.":
+     "Base de retención · "+money.format(base)+(auto?"":" · El 2 % corresponde a "+money.format(suggested)+". Usa «Aplicar 2 %» para recalcular.");
+    q("output").textContent="Valor a pagar · "+money.format(net(p));
+    return p;
    }
    function reset(){
     form.reset();previous={};editing=null;auto=true;preview();
@@ -169,13 +173,13 @@ const ControlPagos=(()=>{
     editing=original;previous=v;
     for(const k of fields)if(k!=="net")f[k].value=v[k];
     f.disputeNote.value=v.disputeNote||"";
-    auto=v.tax===tax(v.total);preview();message("");
+    auto=v.tax===G.suggestedTax(v);preview();message("");
     q("#pay-title").textContent=editing?"Editar factura "+editing.invoice:"Registrar factura";
     q("#pay-save").textContent=editing?"Guardar cambios":"Guardar factura";f.invoice.focus();
    };
    form.onsubmit=async e=>{
     e.preventDefault();if(busy||!ready)return;
-    const body=read();
+    const body=preview();
     if(trash(body))return message("Este prefijo está reservado para la papelera.",true);
     if(!body.invoice)return message("Escribe el número de factura.",true);
     if(net(body)<0)return message("Las deducciones superan el valor total.",true);

@@ -6,6 +6,12 @@ Al recargar, la sesión de la pestaña se restaura automáticamente mientras sig
 
 La cuenta principal define su contraseña mediante un enlace privado de activación. En **Mi cuenta** puede cambiar su nombre, nombre de usuario, correo y contraseña. Al crear un compañero en **Usuarios y permisos**, se genera un enlace personal de un solo uso válido durante 24 horas. El administrador puede generar uno nuevo desde **Editar**. Cada consulta de autorización se verifica en el servicio de cuentas.
 
+## Versión 20261223-3 · Retención en Control de pagos
+
+El formulario y la importación calculan el 2 % del valor a pagar antes de la retención. La base es el valor total menos anticipos o copagos, energía y glosa. El resultado se redondea al peso y se descuenta una sola vez. Por ejemplo, con un total de $1.000.000 y $200.000 en deducciones, la base es $800.000, la retención es $16.000 y el valor final es $784.000.
+
+Al importar, deja la celda de retención vacía para calcularla. Se respetan los importes explícitos, incluido cero. Las facturas guardadas conservan sus valores. Para recalcular una factura anterior, elige **Editar**, pulsa **Aplicar 2 %**, revisa los importes y pulsa **Guardar cambios**.
+
 ## Versión 20261223-2 · Tabla dinámica por consolidado
 
 En **Espacio de trabajo → Tabla dinámica**, selecciona el Excel completo de especialistas. Si tiene varios consolidados, elige el año. Marca una o varias tablas y revisa las hojas sugeridas. Puedes seleccionar otra hoja con los mismos encabezados y los datos acumulados. PAC equivale a Plan Complementario. Para combinar años distintos se pide una confirmación.
@@ -83,7 +89,7 @@ Ejecuta `node --test tests/rips-local.test.cjs` con Node.js 22 o posterior. En l
 
 ## Control de pagos SURA y recordatorios · 14 de diciembre de 2026
 
-En Espacio de trabajo → Control de pagos SURA, registra facturas por cuenta en pesos enteros. La retención sugerida es el 2 % del total redondeado al peso y se puede editar. El neto resta anticipos/copagos, retención, energía y glosa. Una fecha de pago indica que la factura se pagó. Los niveles 1 a 3 registran, editan y exportan. El 4 solo consulta sus registros. El servidor valida versiones y evita duplicados por cuenta. Este registro es independiente de la conciliación pausada.
+En Espacio de trabajo → Control de pagos SURA, registra facturas por cuenta en pesos enteros. La retención sugerida se calcula después de deducir anticipos o copagos, energía y glosa. El valor a pagar descuenta también la retención. Una fecha de pago indica que la factura se pagó. Los niveles 1 a 3 registran, editan y exportan. El 4 solo consulta sus registros. El servidor valida versiones y evita duplicados por cuenta. Este registro es independiente de la conciliación pausada.
 
 En Productividad → Mis pendientes, los niveles 1 a 4 pueden filtrar sus tareas por fecha y estado. El aviso en el portal permanece desde el día indicado en Bogotá hasta completar la tarea. Se actualiza cada minuto mientras la pestaña está visible y al volver a ella. Los pagos y las tareas se guardan en D1. Evita datos de pacientes en estos campos. Las bases temporales y los RIPS conservan su tratamiento anterior.
 

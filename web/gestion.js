@@ -2,7 +2,10 @@
 const Gestion=(()=>{
  const today=()=>new Date(Date.now()-18000000).toISOString().slice(0,10);
  const money=n=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n);
- const net=p=>p.total-p.advance-p.tax-p.energy-p.dispute;
+ // El 2 % se calcula antes de restar la propia retención. Los pagos registrados no cambian la base.
+ const taxBase=p=>p.total-p.advance-p.energy-p.dispute;
+ const suggestedTax=p=>Math.round(Math.max(0,taxBase(p))/50);
+ const net=p=>taxBase(p)-p.tax;
  const entries=p=>p.entries?.length?p.entries:p.paid?[{date:p.paid,amount:net(p)}]:[];
  const received=p=>entries(p).reduce((s,v)=>s+v.amount,0);
  const delta=p=>net(p)-received(p);
@@ -71,7 +74,8 @@ const Gestion=(()=>{
    const get=k=>String(r[map[k]]??"").trim();
    try{
     const p={date:date(get("date")),invoice:get("invoice").toUpperCase(),description:get("description"),total:amount(get("total")),paid:date(get("paid")),disputeNote:get("disputeNote"),review:/^(sí|si|1|true)$/i.test(get("review"))};
-    for(const k of ["advance","tax","energy","dispute"])p[k]=get(k)?amount(get(k)):k==="tax"?Math.round(p.total/50):0;
+    for(const k of ["advance","energy","dispute"])p[k]=get(k)?amount(get(k)):0;
+    p.tax=get("tax")===""?suggestedTax(p):amount(get("tax"));
     if(get("abonos"))p.entries=get("abonos").split("|").map(x=>{const [d,n]=x.trim().split(":");return {date:date(d),amount:amount(n)};});
     if(!p.entries?.length&&get("amount")&&amount(get("amount"))!==(p.paid?net(p):0))throw Error("Revisa los pagos registrados y sus fechas.");
     if(!p.invoice||p.invoice.length>50||!p.date||!p.total||net(p)<0||p.description.length>300||p.description.startsWith("⟦Papelera⟧ ")||p.paid&&p.paid<p.date||p.entries?.some(e=>!e.amount||e.date<p.date))throw Error("Revisa valores y fechas.");
@@ -82,7 +86,7 @@ const Gestion=(()=>{
   if(!rows.length)throw Error("El archivo no contiene facturas.");return rows;
  }
  function importPayments(existing,onDone){
-  modal("Importar facturas",`<p>Primera hoja, encabezados en la fila 1. Usa fechas AAAA-MM-DD y pesos enteros. Si dejas la retención vacía se calcula el 2 %.</p>
+  modal("Importar facturas",`<p>Primera hoja, encabezados en la fila 1. Usa fechas AAAA-MM-DD y pesos enteros. Si dejas la retención vacía, se calcula el 2 % después de restar anticipos o copagos, energía y glosa. Si escribes un valor, incluso cero, se conserva.</p>
   <div class="line"><button class="btn" id="template">Plantilla Excel</button><input type="file" id="batch" accept=".xlsx,.csv,.txt,.tsv"></div><div id="batch-result" role="status"></div><button class="btn primary" id="confirm-batch" hidden></button>`);
   const out=$("#batch-result"),b=$("#confirm-batch"),file=$("#batch");
   $("#template").onclick=()=>download(MedFiles.xlsxReport([["Factura","Fecha factura","Descripción","Valor total","Anticipos / copagos","Retención 2 %","Energía","Glosa","Fecha de pago","Nota glosa"]]),"Formato_facturas.xlsx");
@@ -90,7 +94,7 @@ const Gestion=(()=>{
    b.hidden=true;if(!file.files.length)return;file.disabled=true;
    try{
     const book=await MedFiles.openFile(file.files[0]),rows=parseRows(await book.sheet(0),existing);
-    out.innerHTML="<p>Vista previa de las primeras 20 filas · Valor a pagar "+money(sum(rows,net))+"</p>"+table(["Factura","Fecha","Valor a pagar"],rows.slice(0,20).map(p=>[p.invoice,p.date,money(net(p))]));
+    out.innerHTML="<p>Vista previa de las primeras 20 filas · Valor a pagar "+money(sum(rows,net))+"</p>"+table(["Factura","Fecha","Base de retención","Retención","Valor a pagar"],rows.slice(0,20).map(p=>[p.invoice,p.date,money(taxBase(p)),money(p.tax),money(net(p))]));
     b.hidden=false;b.textContent="Registrar "+rows.length+" facturas";
     b.onclick=async()=>{
      b.disabled=file.disabled=true;let n=0;
@@ -108,5 +112,5 @@ const Gestion=(()=>{
    finally{file.disabled=false;}
   };
  }
- return {today,money,net,entries,received,delta,balance,status,paymentText,sum,receipt,send,download,taskFiles,history,parseRows,importPayments};
+ return {today,money,taxBase,suggestedTax,net,entries,received,delta,balance,status,paymentText,sum,receipt,send,download,taskFiles,history,parseRows,importPayments};
 })();
